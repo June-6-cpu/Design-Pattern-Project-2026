@@ -6,7 +6,7 @@ import src.assets.ImageAsset;
 public class ImageImporter extends AssetImporter {
 
     @Override
-    public Asset importAsset(String filePath) {
+    protected Asset createAsset(String filePath) {
         return new ImageAsset(filePath);
     }
 

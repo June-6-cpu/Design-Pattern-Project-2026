@@ -6,7 +6,7 @@ import src.assets.AudioAsset;
 public class AudioImporter extends AssetImporter {
 
     @Override
-    public Asset importAsset(String filePath) {
+    protected Asset createAsset(String filePath) {
         return new AudioAsset(filePath);
     }
 

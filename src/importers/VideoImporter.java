@@ -6,7 +6,7 @@ import src.assets.VideoAsset;
 public class VideoImporter extends AssetImporter {
 
     @Override
-    public Asset importAsset(String filePath) {
+    protected Asset createAsset(String filePath) {
         return new VideoAsset(filePath);
     }
 
