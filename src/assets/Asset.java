@@ -1,4 +1,4 @@
-package assets;
+package src.assets;
 
 public interface Asset {
 

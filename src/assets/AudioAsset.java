@@ -1,4 +1,4 @@
-package assets;
+package src.assets;
 
 import java.io.File;
 import javax.sound.sampled.AudioSystem;
