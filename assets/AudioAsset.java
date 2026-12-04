@@ -21,18 +21,10 @@ public class AudioAsset extends BaseAsset {
 
     /** Supports only formats readable by javax.sound.sampled (WAV, AIFF, AU). */
     @Override
-    public boolean validate() {
+    protected boolean validateContent() {
         try {
-            File file = new File(filePath);
-
-            if (!file.exists() || !file.isFile()) {
-                return false;
-            }
-
-            AudioSystem.getAudioFileFormat(file);
-
+            AudioSystem.getAudioFileFormat(new File(filePath));
             return true;
-
         } catch (Exception e) {
             return false;
         }

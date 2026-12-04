@@ -21,4 +21,15 @@ public abstract class BaseAsset implements Asset {
     public String getFilePath() {
         return filePath;
     }
+
+    @Override
+    public final boolean validate() {
+        File file = new File(filePath);
+        if (!file.exists() || !file.isFile()) {
+            return false;
+        }
+        return validateContent();
+    }
+
+    protected abstract boolean validateContent();
 }

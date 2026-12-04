@@ -15,15 +15,8 @@ public class VideoAsset extends BaseAsset {
     }
 
     @Override
-    public boolean validate() {
-        File file = new File(filePath);
-
-        if (!file.exists() || !file.isFile()) {
-            return false;
-        }
-
-        String lowerName = file.getName().toLowerCase();
-
+    protected boolean validateContent() {
+        String lowerName = fileName.toLowerCase();
         return lowerName.endsWith(".mp4") ||
                 lowerName.endsWith(".avi") ||
                 lowerName.endsWith(".mov") ||
@@ -50,10 +43,10 @@ public class VideoAsset extends BaseAsset {
             return "Cannot generate preview: Invalid video";
         }
 
-        File file = new File(filePath);
+        extractMetadata();
 
         return "Video Preview: " + fileName +
                 "\nFormat: " + format +
-                "\nFile Size: " + file.length() + " bytes";
+                "\nFile Size: " + new File(filePath).length() + " bytes";
     }
 }

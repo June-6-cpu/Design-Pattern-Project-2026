@@ -19,18 +19,9 @@ public class ImageAsset extends BaseAsset {
     }
 
     @Override
-    public boolean validate() {
+    protected boolean validateContent() {
         try {
-            File file = new File(filePath);
-
-            if (!file.exists() || !file.isFile()) {
-                return false;
-            }
-
-            BufferedImage image = ImageIO.read(file);
-
-            return image != null;
-
+            return ImageIO.read(new File(filePath)) != null;
         } catch (Exception e) {
             return false;
         }

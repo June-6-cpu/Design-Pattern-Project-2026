@@ -19,12 +19,8 @@ public class TextAsset extends BaseAsset {
     }
 
     @Override
-    public boolean validate() {
-        File file = new File(filePath);
-
-        return file.exists() &&
-                file.isFile() &&
-                (fileName.toLowerCase().endsWith(".txt"));
+    protected boolean validateContent() {
+        return fileName.toLowerCase().endsWith(".txt");
     }
 
     @Override
@@ -64,7 +60,7 @@ public class TextAsset extends BaseAsset {
             String line;
             int count = 0;
 
-            while ((line = reader.readLine()) != null && count < 5) {
+            while (count < 5 && (line = reader.readLine()) != null) {
                 preview.append(line).append("\n");
                 count++;
             }
