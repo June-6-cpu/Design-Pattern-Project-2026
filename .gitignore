@@ -1,2 +1,15 @@
+# IntelliJ files
+.idea/
+*.iml
+
+# Maven build output
+target/
+
+# Compiled Java files
+*.class
+
+# Generated files
+*.lst
+
+# Test files (existing rule)
 testFiles/
-src/
