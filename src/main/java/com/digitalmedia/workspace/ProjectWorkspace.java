@@ -6,6 +6,7 @@ import com.digitalmedia.model.User;
 import com.digitalmedia.security.PermissionAction;
 import com.digitalmedia.security.PermissionManager;
 import com.digitalmedia.model.ProjectVersion;
+import com.digitalmedia.security.PermissionService;
 
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -16,12 +17,22 @@ import java.util.NoSuchElementException;
 public class ProjectWorkspace {
 
     private final Map<String, Project> projects;
-    private final PermissionManager permissionManager;
+    private final PermissionService permissionManager;
     private final Map<String, List<ProjectVersion>> versions;
 
     public ProjectWorkspace() {
+        this(new PermissionManager());
+    }
+
+    public ProjectWorkspace(PermissionService permissionManager) {
+        if (permissionManager == null) {
+            throw new IllegalArgumentException(
+                    "Permission service cannot be null."
+            );
+        }
+
         this.projects = new LinkedHashMap<>();
-        this.permissionManager = new PermissionManager();
+        this.permissionManager = permissionManager;
         this.versions = new LinkedHashMap<>();
     }
 

@@ -37,6 +37,29 @@ public class DigitalMediaStudio {
                 owner, name, description);
     }
 
+    // Update an existing project
+    public void updateProject(
+            String projectId,
+            String userId,
+            String name,
+            String description) {
+
+        User user = userManager.getUserById(userId);
+
+        projectWorkspace.updateProject(
+                projectId, user, name, description);
+    }
+
+    // Delete an existing project
+    public void deleteProject(
+            String projectId,
+            String userId) {
+
+        User user = userManager.getUserById(userId);
+
+        projectWorkspace.deleteProject(projectId, user);
+    }
+
     // Assign a registered user to an existing project
     public void assignCollaborator(
             String projectId, String ownerId,
@@ -47,6 +70,19 @@ public class DigitalMediaStudio {
                 userManager.getUserById(collaboratorId);
 
         projectWorkspace.assignUser(
+                projectId, owner, collaborator);
+    }
+
+    // Remove a collaborator from an existing project
+    public void removeCollaborator(
+            String projectId,
+            String ownerId,
+            String collaboratorId) {
+
+        User owner = userManager.getUserById(ownerId);
+        User collaborator = userManager.getUserById(collaboratorId);
+
+        projectWorkspace.removeUser(
                 projectId, owner, collaborator);
     }
 

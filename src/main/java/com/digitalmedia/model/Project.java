@@ -5,7 +5,7 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.UUID;
 
-public class Project {
+public class Project implements ProjectResource {
 
     private final String id;
     private String name;

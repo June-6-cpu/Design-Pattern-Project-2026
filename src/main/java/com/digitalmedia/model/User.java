@@ -2,7 +2,7 @@ package com.digitalmedia.model;
 
 import java.util.UUID;
 
-public class User {
+public class User implements UserAccount {
 
     private final String id;
     private String name;

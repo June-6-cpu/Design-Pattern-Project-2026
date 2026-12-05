@@ -1,15 +1,12 @@
 package com.digitalmedia.security;
 
-import com.digitalmedia.model.Project;
-import com.digitalmedia.model.ProjectVisibility;
-import com.digitalmedia.model.Role;
-import com.digitalmedia.model.User;
+import com.digitalmedia.model.*;
 
-public class PermissionManager {
+public class PermissionManager implements PermissionService {
 
     public boolean hasPermission(
-            User user,
-            Project project,
+            UserAccount user,
+            ProjectResource project,
             PermissionAction action) {
 
         if (user == null || action == null) {
@@ -65,8 +62,8 @@ public class PermissionManager {
     }
 
     public void requirePermission(
-            User user,
-            Project project,
+            UserAccount user,
+            ProjectResource project,
             PermissionAction action) {
 
         if (!hasPermission(user, project, action)) {
