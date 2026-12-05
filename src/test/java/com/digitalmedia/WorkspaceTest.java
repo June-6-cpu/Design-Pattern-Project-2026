@@ -6,6 +6,7 @@ import com.digitalmedia.model.User;
 import com.digitalmedia.workspace.ProjectWorkspace;
 import com.digitalmedia.model.ProjectVisibility;
 import com.digitalmedia.model.ProjectVersion;
+import java.util.NoSuchElementException;
 
 public class WorkspaceTest {
 
@@ -137,6 +138,28 @@ public class WorkspaceTest {
                 "Reviewer cannot create project versions."
         );
 
+        // Test 14: Owner removes a collaborator
+        workspace.removeUser(
+                project.getId(), creator, reviewer);
+
+        check(!project.hasCollaborator(reviewer),
+                "Owner can remove a collaborator.");
+
+        // Test 15: Removed collaborator loses access
+        expectSecurityException(() ->
+                        workspace.getProject(project.getId(), reviewer),
+                "Removed collaborator cannot access a team-only project.");
+
+        // Test 16: Owner deletes the project
+        workspace.deleteProject(project.getId(), creator);
+
+        expectNoSuchElementException(() ->
+                        workspace.getProject(project.getId(), creator),
+                "Deleted project can no longer be retrieved.");
+
+        expectNoSuchElementException(() ->
+                        workspace.getVersions(project.getId(), creator),
+                "Deleted project's version history is no longer accessible.");
     }
 
     private static void check(boolean condition, String message) {
@@ -155,6 +178,17 @@ public class WorkspaceTest {
             action.run();
             throw new AssertionError("FAILED: " + message);
         } catch (SecurityException exception) {
+            System.out.println("PASSED: " + message);
+        }
+    }
+
+    private static void expectNoSuchElementException(
+            Runnable action, String message) {
+
+        try {
+            action.run();
+            throw new AssertionError("FAILED: " + message);
+        } catch (NoSuchElementException exception) {
             System.out.println("PASSED: " + message);
         }
     }
