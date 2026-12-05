@@ -5,6 +5,7 @@ import com.digitalmedia.model.Role;
 import com.digitalmedia.model.User;
 import com.digitalmedia.workspace.ProjectWorkspace;
 import com.digitalmedia.model.ProjectVisibility;
+import com.digitalmedia.model.ProjectVersion;
 
 public class WorkspaceTest {
 
@@ -89,6 +90,53 @@ public class WorkspaceTest {
                 "Project owner can access their project.");
 
         System.out.println("\nAll workspace tests completed!");
+
+
+        // Test 8: Owner creates the first version
+        ProjectVersion version1 = workspace.createVersion(
+                project.getId(), creator);
+
+        check(version1.getVersionNumber() == 1,
+                "First version is numbered 1.");
+
+        check(version1.getProjectName().equals("My First Video"),
+                "First version stores the original project name.");
+
+        // Test 9: Update project and create another version
+        workspace.updateProject(
+                project.getId(),
+                creator,
+                "Updated Video",
+                "Updated project description."
+        );
+
+        ProjectVersion version2 = workspace.createVersion(
+                project.getId(), creator);
+
+        check(version2.getVersionNumber() == 2,
+                "Second version is numbered 2.");
+
+        // Test 10: Old version remains unchanged
+        check(version1.getProjectName().equals("My First Video"),
+                "Previous version remains unchanged.");
+
+        // Test 11: Latest version contains updated information
+        check(workspace.getLatestVersion(
+                                project.getId(), creator).getProjectName()
+                        .equals("Updated Video"),
+                "Latest version contains updated project details.");
+
+        // Test 12: Retrieve version history
+        check(workspace.getVersions(
+                        project.getId(), reviewer).size() == 2,
+                "Authorized reviewer can view version history.");
+
+        // Test 13: Reviewer cannot create versions
+        expectSecurityException(() ->
+                        workspace.createVersion(project.getId(), reviewer),
+                "Reviewer cannot create project versions."
+        );
+
     }
 
     private static void check(boolean condition, String message) {

@@ -5,6 +5,7 @@ import com.digitalmedia.model.ProjectVisibility;
 import com.digitalmedia.model.User;
 import com.digitalmedia.security.PermissionAction;
 import com.digitalmedia.security.PermissionManager;
+import com.digitalmedia.model.ProjectVersion;
 
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -16,10 +17,12 @@ public class ProjectWorkspace {
 
     private final Map<String, Project> projects;
     private final PermissionManager permissionManager;
+    private final Map<String, List<ProjectVersion>> versions;
 
     public ProjectWorkspace() {
         this.projects = new LinkedHashMap<>();
         this.permissionManager = new PermissionManager();
+        this.versions = new LinkedHashMap<>();
     }
 
     // Create a new project
@@ -69,6 +72,7 @@ public class ProjectWorkspace {
                 user, project, PermissionAction.DELETE_PROJECT);
 
         projects.remove(projectId);
+        versions.remove(projectId);
     }
 
     // Assign a collaborator to a project
@@ -125,4 +129,52 @@ public class ProjectWorkspace {
 
         return project;
     }
+
+    // Create a new project version
+    public ProjectVersion createVersion(
+            String projectId, User user) {
+
+        Project project = findProject(projectId);
+
+        permissionManager.requirePermission(
+                user, project, PermissionAction.CREATE_VERSION);
+
+        List<ProjectVersion> projectVersions =
+                versions.computeIfAbsent(
+                        projectId, id -> new java.util.ArrayList<>());
+
+        int nextVersionNumber = projectVersions.size() + 1;
+
+        ProjectVersion version = new ProjectVersion(
+                nextVersionNumber, project, user);
+
+        projectVersions.add(version);
+
+        return version;
+    }
+
+    // Retrieve all saved versions of a project
+    public List<ProjectVersion> getVersions(
+            String projectId, User user) {
+
+        Project project = getProject(projectId, user);
+
+        return List.copyOf(
+                versions.getOrDefault(project.getId(), List.of()));
+    }
+
+    // Retrieve the latest saved version
+    public ProjectVersion getLatestVersion(
+            String projectId, User user) {
+
+        List<ProjectVersion> projectVersions =
+                getVersions(projectId, user);
+
+        if (projectVersions.isEmpty()) {
+            return null;
+        }
+
+        return projectVersions.get(projectVersions.size() - 1);
+    }
+
 }
