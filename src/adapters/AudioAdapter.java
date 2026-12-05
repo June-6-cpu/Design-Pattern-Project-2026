@@ -4,7 +4,6 @@ import src.assets.Asset;
 import src.assets.AudioAsset;
 
 public class AudioAdapter implements Asset {
-
     private AudioAsset audioAsset;
     private ExternalAudioLibrary library;
 
