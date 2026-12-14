@@ -35,15 +35,16 @@ public class ImageAdapter implements Asset {
 
     @Override
     public String extractMetadata() {
-        if (!validate()) {
+        if (!validate())
             return "Invalid image";
-        }
-
-        return library.getImageInfo(getFilePath());
+        int[] d = library.getDimensions(getFilePath());
+        return "Width: " + d[0] + ", Height: " + d[1];
     }
 
     @Override
     public String generatePreview() {
-        return imageAsset.generatePreview();
+        if (!validate())
+            return "Cannot generate preview: Invalid image";
+        return "Image Preview: " + getFileName() + " " + library.renderThumbnail(getFilePath(), 200, 200);
     }
 }

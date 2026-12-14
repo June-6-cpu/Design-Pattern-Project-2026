@@ -35,15 +35,17 @@ public class VideoAdapter implements Asset {
 
     @Override
     public String extractMetadata() {
-        if (!validate()) {
+        if (!validate())
             return "Invalid video";
-        }
-
-        return library.getVideoInfo(getFilePath());
+        ExternalVideoLibrary.StreamInfo s = library.probe(getFilePath());
+        long seconds = Math.round(s.frameCount / s.fps); // frames / fps -> duration
+        return "Codec: " + s.codec + ", Duration: " + seconds + " seconds, FPS: " + s.fps;
     }
 
     @Override
     public String generatePreview() {
-        return videoAsset.generatePreview();
+        if (!validate())
+            return "Cannot generate preview: Invalid video";
+        return "Video Preview: " + getFileName() + " " + library.grabFrame(getFilePath(), 1);
     }
 }
