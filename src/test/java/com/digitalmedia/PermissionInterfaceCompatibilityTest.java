@@ -213,6 +213,79 @@ public class PermissionInterfaceCompatibilityTest {
                 "Collaborator cannot delete the project."
         );
 
+
+        // Review and publishing permissions.
+        check(
+                manager.hasPermission(
+                        creator, teamProject, PermissionAction.SUBMIT_REVIEW
+                ),
+                "Project owner can submit for review."
+        );
+
+        check(
+                manager.hasPermission(
+                        collaborator, teamProject, PermissionAction.SUBMIT_REVIEW
+                ),
+                "Creator collaborator can submit for review."
+        );
+
+        check(
+                !manager.hasPermission(
+                        reviewer, teamProject, PermissionAction.SUBMIT_REVIEW
+                ),
+                "Reviewer cannot submit for review."
+        );
+
+        check(
+                manager.hasPermission(
+                        reviewer, teamProject, PermissionAction.APPROVE
+                ),
+                "Reviewer can approve submissions."
+        );
+
+        check(
+                manager.hasPermission(
+                        reviewer, teamProject, PermissionAction.REJECT
+                ),
+                "Reviewer can reject submissions."
+        );
+
+        check(
+                !manager.hasPermission(
+                        creator, teamProject, PermissionAction.APPROVE
+                ),
+                "Creator cannot approve submissions."
+        );
+
+        check(
+                !manager.hasPermission(
+                        creator, teamProject, PermissionAction.REJECT
+                ),
+                "Creator cannot reject submissions."
+        );
+
+        check(
+                manager.hasPermission(
+                        outsider, teamProject, PermissionAction.PUBLISH
+                ),
+                "Publisher can publish projects."
+        );
+
+        check(
+                !manager.hasPermission(
+                        reviewer, teamProject, PermissionAction.PUBLISH
+                ),
+                "Reviewer cannot publish projects."
+        );
+
+        check(
+                !manager.hasPermission(
+                        creator, teamProject, PermissionAction.PUBLISH
+                ),
+                "Creator cannot publish projects."
+        );
+
+
         // requirePermission must reject unauthorized actions.
         boolean denied = false;
 

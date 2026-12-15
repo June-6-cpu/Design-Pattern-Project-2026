@@ -23,6 +23,7 @@ public class PermissionManager implements PermissionService {
         }
 
         boolean isOwner = project.getOwner().getId().equals(user.getId());
+
         boolean isCollaborator = project.getCollaborators()
                 .stream()
                 .anyMatch(collaborator ->
@@ -37,6 +38,21 @@ public class PermissionManager implements PermissionService {
         // Viewing depends on project visibility and membership.
         if (action == PermissionAction.VIEW_PROJECT) {
             return canView;
+        }
+
+        // Review and publishing actions.
+        if (action == PermissionAction.SUBMIT_REVIEW) {
+            return user.getRole() == Role.CREATOR
+                    && (isOwner || isCollaborator);
+        }
+
+        if (action == PermissionAction.APPROVE
+                || action == PermissionAction.REJECT) {
+            return user.getRole() == Role.REVIEWER;
+        }
+
+        if (action == PermissionAction.PUBLISH) {
+            return user.getRole() == Role.PUBLISHER;
         }
 
         // Only creators can perform project management operations.

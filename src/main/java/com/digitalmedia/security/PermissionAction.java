@@ -7,5 +7,11 @@ public enum PermissionAction {
     DELETE_PROJECT,
     ASSIGN_USERS,
     CHANGE_VISIBILITY,
-    CREATE_VERSION
+    CREATE_VERSION,
+
+    // Review and publishing actions
+    SUBMIT_REVIEW,
+    APPROVE,
+    REJECT,
+    PUBLISH
 }
