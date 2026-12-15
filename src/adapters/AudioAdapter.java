@@ -1,7 +1,7 @@
-package src.adapters;
+package adapters;
 
-import src.assets.Asset;
-import src.assets.AudioAsset;
+import assets.Asset;
+import assets.AudioAsset;
 
 public class AudioAdapter implements Asset {
     private AudioAsset audioAsset;

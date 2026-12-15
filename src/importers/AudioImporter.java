@@ -1,7 +1,7 @@
-package src.importers;
+package importers;
 
-import src.assets.Asset;
-import src.assets.AudioAsset;
+import assets.Asset;
+import assets.AudioAsset;
 
 public class AudioImporter extends AssetImporter {
 

@@ -1,7 +1,7 @@
-package src.importers;
+package importers;
 
-import src.assets.Asset;
-import src.assets.VideoAsset;
+import assets.Asset;
+import assets.VideoAsset;
 
 public class VideoImporter extends AssetImporter {
 

@@ -1,7 +1,7 @@
-package src.importers;
+package importers;
 
-import src.assets.Asset;
-import src.assets.ImageAsset;
+import assets.Asset;
+import assets.ImageAsset;
 
 public class ImageImporter extends AssetImporter {
 
