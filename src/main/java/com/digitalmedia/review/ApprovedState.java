@@ -13,4 +13,5 @@ public class ApprovedState extends ReviewState {
         wf.log(u.getName() + " published the project");
         wf.setState(new PublishedState());
     }
+        @Override public boolean canExport() { return true; }
 }

@@ -10,6 +10,9 @@ public abstract class ReviewState {
     // Default: editing is locked. Draft and Rejected override this.
     public boolean canEdit() { return false; }
 
+    // Default: exporting is not allowed. Approved and Published override this.
+    public boolean canExport() { return false; }
+    
     // Default behavior for every action: not allowed in this state.
     // Concrete states override only the actions they permit.
     public void submit(ReviewWorkflow wf, UserAccount u) { throw invalid("submit"); }

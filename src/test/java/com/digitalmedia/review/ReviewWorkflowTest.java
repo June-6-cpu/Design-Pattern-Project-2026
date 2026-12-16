@@ -1,9 +1,10 @@
+//State only: approval, rejection, invalid transitions, wrong roles
 package com.digitalmedia.review;
 
 import com.digitalmedia.model.*;
 import com.digitalmedia.security.*;
 
-public class ReviewWorkflowDemo {
+public class ReviewWorkflowTest {
 
     static int passed = 0, failed = 0;
 

@@ -50,4 +50,6 @@ public class ReviewWorkflow {
     }
 
     void log(String msg) { history.add(msg); }
+    
+        public boolean canExport() { return state.canExport(); }
 }
