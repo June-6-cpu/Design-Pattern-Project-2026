@@ -1,4 +1,4 @@
-package review;
+package com.digitalmedia.review;
 
 public class PublishedState extends ReviewState {
 

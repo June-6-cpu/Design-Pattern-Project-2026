@@ -1,14 +1,18 @@
-//the context
-package review;
+//the context 
+package com.digitalmedia.review;
 
-import shared.*;
+import com.digitalmedia.model.ProjectResource;
+import com.digitalmedia.model.UserAccount;
+import com.digitalmedia.security.PermissionAction;
+import com.digitalmedia.security.PermissionService;
+
 import java.util.*;
 
 public class ReviewWorkflow {
 
     private ReviewState state = new DraftState();
-    private final Project project;
-    private final  PermissionService permissions;
+    private final ProjectResource project;
+    private final PermissionService permissions;
     private final List<String> comments = new ArrayList<>();
     private final List<String> history = new ArrayList<>();
 
@@ -23,11 +27,11 @@ public class ReviewWorkflow {
     public void reject(UserAccount u, String comment)  { state.reject(this, u, comment); }
     public void publish(UserAccount u)                 { state.publish(this, u); }
 
-    public ReviewState getState()     { return state; }
-    public boolean isEditable()       { return state.canEdit(); }
-    public ProjectResource getProject()       { return project; }
-    public List<String> getComments() { return Collections.unmodifiableList(comments); }
-    public List<String> getHistory()  { return Collections.unmodifiableList(history); }
+    public ReviewState getState()         { return state; }
+    public boolean isEditable()           { return state.canEdit(); }
+    public ProjectResource getProject()   { return project; }
+    public List<String> getComments()     { return Collections.unmodifiableList(comments); }
+    public List<String> getHistory()      { return Collections.unmodifiableList(history); }
 
     // ---- used by the state classes (same package only) ----
     void setState(ReviewState next) {
@@ -35,9 +39,9 @@ public class ReviewWorkflow {
         this.state = next;
     }
 
-    void requirePermission(UserAccount u, Action a) {
-        if (!permissions.can(u, a, project))
-            throw new UnauthorizedActionException(u + " is not allowed to " + a);
+    void requirePermission(UserAccount u, PermissionAction a) {
+        if (!permissions.hasPermission(u, project, a))
+            throw new UnauthorizedActionException(u.getName() + " is not allowed to " + a);
     }
 
     void addComment(UserAccount u, String text) {

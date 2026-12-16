@@ -1,6 +1,7 @@
-package review;
+package com.digitalmedia.review;
 
-import shared.*;
+import com.digitalmedia.model.*;
+import com.digitalmedia.security.*;
 
 public class ReviewWorkflowDemo {
 
@@ -21,13 +22,14 @@ public class ReviewWorkflowDemo {
     static void bad(String s) { failed++; System.out.println("  FAIL  " + s); }
 
     public static void main(String[] args) {
-        PermissionService perms = new MockPermissionChecker();
-        UserAccount creator = new UserAccount("Sara", Role.CREATOR);
-        UserAccount reviewer = new UserAccount("Omar", Role.REVIEWER);
-        UserAccount publisher = new UserAccount("Lina", Role.PUBLISHER);
+        PermissionService perms = new PermissionManager();
+        User creator = new User("Sara", "sara@mail.com", Role.CREATOR);
+        User reviewer = new User("Omar", "omar@mail.com", Role.REVIEWER);
+        User publisher = new User("Lina", "lina@mail.com", Role.PUBLISHER);
 
         System.out.println("Scenario 1: approval path");
-        ReviewWorkflow wf = new ReviewWorkflow(new Project("Promo"), perms);
+        ReviewWorkflow wf = new ReviewWorkflow(
+                new Project("Promo", "Promo video", creator), perms);
         wf.submit(creator);                 ok("Draft -> " + wf.getState());
         wf.approve(reviewer, "Looks good"); ok("-> " + wf.getState());
         wf.publish(publisher);              ok("-> " + wf.getState());
@@ -35,7 +37,8 @@ public class ReviewWorkflowDemo {
                 InvalidTransitionException.class);
 
         System.out.println("Scenario 2: rejection and resubmit");
-        ReviewWorkflow wf2 = new ReviewWorkflow(new Project("Trailer"), perms);
+        ReviewWorkflow wf2 = new ReviewWorkflow(
+                new Project("Trailer", "Movie trailer", creator), perms);
         wf2.submit(creator);
         expect("Reject without comment", () -> wf2.reject(reviewer, " "),
                 IllegalArgumentException.class);
@@ -44,7 +47,8 @@ public class ReviewWorkflowDemo {
         wf2.submit(creator);                ok("Resubmitted -> " + wf2.getState());
 
         System.out.println("Scenario 3: invalid transitions");
-        ReviewWorkflow wf3 = new ReviewWorkflow(new ProjectResource("Demo"), perms);
+        ReviewWorkflow wf3 = new ReviewWorkflow(
+                new Project("Demo", "Demo project", creator), perms);
         expect("Publish from Draft", () -> wf3.publish(publisher),
                 InvalidTransitionException.class);
         expect("Approve from Draft", () -> wf3.approve(reviewer, "x"),

@@ -1,6 +1,7 @@
-package review;
+package com.digitalmedia.review;
 
-import shared.*;
+import com.digitalmedia.model.UserAccount;
+import com.digitalmedia.security.PermissionAction;
 
 public class PendingReviewState extends ReviewState {
 
@@ -8,14 +9,14 @@ public class PendingReviewState extends ReviewState {
 
     @Override
     public void approve(ReviewWorkflow wf, UserAccount u, String comment) {
-        wf.requirePermission(u, Action.APPROVE);
+        wf.requirePermission(u, PermissionAction.APPROVE);
         wf.addComment(u, comment);
         wf.setState(new ApprovedState());
     }
 
     @Override
     public void reject(ReviewWorkflow wf, UserAccount u, String comment) {
-        wf.requirePermission(u, Action.REJECT);
+        wf.requirePermission(u, PermissionAction.REJECT);
         if (comment == null || comment.trim().isEmpty())
             throw new IllegalArgumentException("A comment is required when rejecting");
         wf.addComment(u, comment);

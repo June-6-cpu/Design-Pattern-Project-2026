@@ -1,6 +1,6 @@
-package review;
+package com.digitalmedia.review;
 
-import shared.UserAccount;
+import com.digitalmedia.model.UserAccount;
 
 public abstract class ReviewState {
 

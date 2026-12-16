@@ -1,6 +1,7 @@
-package review;
+package com.digitalmedia.review;
 
-import shared.*;
+import com.digitalmedia.model.UserAccount;
+import com.digitalmedia.security.PermissionAction;
 
 public class DraftState extends ReviewState {
 
@@ -10,8 +11,8 @@ public class DraftState extends ReviewState {
 
     @Override
     public void submit(ReviewWorkflow wf, UserAccount u) {
-        wf.requirePermission(u, Action.SUBMIT);
-        wf.log(u + " submitted the project for review");
+        wf.requirePermission(u, PermissionAction.SUBMIT_REVIEW);
+        wf.log(u.getName() + " submitted the project for review");
         wf.setState(new PendingReviewState());
     }
 }
