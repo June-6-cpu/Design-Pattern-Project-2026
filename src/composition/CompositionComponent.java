@@ -1,4 +1,4 @@
-package src.composition;
+package composition;
 import java.util.List;
 import java.util.Collections;
 

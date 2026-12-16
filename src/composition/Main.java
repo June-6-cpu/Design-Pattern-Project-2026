@@ -1,10 +1,11 @@
-package src.composition;
+package composition;
 
-import src.assets.Asset;
-import src.assets.VideoAsset;
-import src.assets.ImageAsset;
-import src.assets.AudioAsset;
-import src.assets.TextAsset;
+
+import assets.Asset;
+import assets.VideoAsset;
+import assets.ImageAsset;
+import assets.AudioAsset;
+import assets.TextAsset;
 
 public class Main {
 

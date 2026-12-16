@@ -1,4 +1,4 @@
-package src.composition;
+package composition;
 
 
 public class Timeline {

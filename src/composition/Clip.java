@@ -1,5 +1,5 @@
-package src.composition;
-import src.assets.Asset;
+package composition;
+import assets.Asset;
 
 public class Clip implements CompositionComponent {
 
