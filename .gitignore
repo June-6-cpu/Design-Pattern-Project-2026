@@ -1,3 +1,19 @@
+# IntelliJ files
+.idea/
+*.iml
 
+# Build output
 out/
+target/
+
+# Compiled Java files
 *.class
+
+# Generated files
+*.lst
+
+# Test files (existing rule)
+testFiles/
+
+# Generated test output
+testFilesOutput/
