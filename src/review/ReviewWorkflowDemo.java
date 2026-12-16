@@ -21,10 +21,10 @@ public class ReviewWorkflowDemo {
     static void bad(String s) { failed++; System.out.println("  FAIL  " + s); }
 
     public static void main(String[] args) {
-        PermissionChecker perms = new MockPermissionChecker();
-        User creator = new User("Sara", Role.CREATOR);
-        User reviewer = new User("Omar", Role.REVIEWER);
-        User publisher = new User("Lina", Role.PUBLISHER);
+        PermissionService perms = new MockPermissionChecker();
+        UserAccount creator = new UserAccount("Sara", Role.CREATOR);
+        UserAccount reviewer = new UserAccount("Omar", Role.REVIEWER);
+        UserAccount publisher = new UserAccount("Lina", Role.PUBLISHER);
 
         System.out.println("Scenario 1: approval path");
         ReviewWorkflow wf = new ReviewWorkflow(new Project("Promo"), perms);
@@ -44,7 +44,7 @@ public class ReviewWorkflowDemo {
         wf2.submit(creator);                ok("Resubmitted -> " + wf2.getState());
 
         System.out.println("Scenario 3: invalid transitions");
-        ReviewWorkflow wf3 = new ReviewWorkflow(new Project("Demo"), perms);
+        ReviewWorkflow wf3 = new ReviewWorkflow(new ProjectResource("Demo"), perms);
         expect("Publish from Draft", () -> wf3.publish(publisher),
                 InvalidTransitionException.class);
         expect("Approve from Draft", () -> wf3.approve(reviewer, "x"),

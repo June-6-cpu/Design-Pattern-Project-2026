@@ -1,6 +1,6 @@
 package review;
 
-import shared.User;
+import shared.UserAccount;
 
 public abstract class ReviewState {
 
@@ -12,10 +12,10 @@ public abstract class ReviewState {
 
     // Default behavior for every action: not allowed in this state.
     // Concrete states override only the actions they permit.
-    public void submit(ReviewWorkflow wf, User u) { throw invalid("submit"); }
-    public void approve(ReviewWorkflow wf, User u, String comment) { throw invalid("approve"); }
-    public void reject(ReviewWorkflow wf, User u, String comment) { throw invalid("reject"); }
-    public void publish(ReviewWorkflow wf, User u) { throw invalid("publish"); }
+    public void submit(ReviewWorkflow wf, UserAccount u) { throw invalid("submit"); }
+    public void approve(ReviewWorkflow wf, UserAccount u, String comment) { throw invalid("approve"); }
+    public void reject(ReviewWorkflow wf, UserAccount u, String comment) { throw invalid("reject"); }
+    public void publish(ReviewWorkflow wf, UserAccount u) { throw invalid("publish"); }
 
     private InvalidTransitionException invalid(String action) {
         return new InvalidTransitionException(
