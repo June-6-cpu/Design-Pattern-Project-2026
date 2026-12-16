@@ -1,4 +1,4 @@
-package src.adapters;
+package adapters;
 
 public class ExternalAudioLibrary {
     public static class AudioTags {

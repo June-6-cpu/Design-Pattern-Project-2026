@@ -1,4 +1,4 @@
-package src.assets;
+package assets;
 
 import java.io.File;
 

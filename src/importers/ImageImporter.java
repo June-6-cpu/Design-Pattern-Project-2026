@@ -1,7 +1,12 @@
-package src.importers;
+package importers;
 
+<<<<<<< HEAD
 import src.assets.Asset;
 import src.adapters.ImageAdapter;
+=======
+import assets.Asset;
+import assets.ImageAsset;
+>>>>>>> origin/main
 
 public class ImageImporter extends AssetImporter {
     @Override

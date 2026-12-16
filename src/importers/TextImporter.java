@@ -1,7 +1,7 @@
-package src.importers;
+package importers;
 
-import src.assets.Asset;
-import src.assets.TextAsset;
+import assets.Asset;
+import assets.TextAsset;
 
 public class TextImporter extends AssetImporter {
 

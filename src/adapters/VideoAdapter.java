@@ -1,7 +1,7 @@
-package src.adapters;
+package adapters;
 
-import src.assets.Asset;
-import src.assets.VideoAsset;
+import assets.Asset;
+import assets.VideoAsset;
 
 public class VideoAdapter implements Asset {
 

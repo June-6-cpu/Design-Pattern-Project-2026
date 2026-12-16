@@ -1,7 +1,12 @@
-package src.importers;
+package importers;
 
+<<<<<<< HEAD
 import src.assets.Asset;
 import src.adapters.VideoAdapter;
+=======
+import assets.Asset;
+import assets.VideoAsset;
+>>>>>>> origin/main
 
 public class VideoImporter extends AssetImporter {
 
