@@ -1,6 +1,6 @@
-package src.importers;
+package importers;
 
-import src.assets.Asset;
+import assets.Asset;
 
 public abstract class AssetImporter {
 

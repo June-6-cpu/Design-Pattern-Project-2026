@@ -1,7 +1,7 @@
-package src.adapters;
+package adapters;
 
-import src.assets.Asset;
-import src.assets.ImageAsset;
+import assets.Asset;
+import assets.ImageAsset;
 
 public class ImageAdapter implements Asset {
 

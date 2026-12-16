@@ -2,7 +2,8 @@
 .idea/
 *.iml
 
-# Maven build output
+# Build output
+out/
 target/
 
 # Compiled Java files
@@ -14,7 +15,5 @@ target/
 # Test files (existing rule)
 testFiles/
 
-# Compiled output (Member 5)
-out/
-.vscode/
-.vscode/
+# Generated test output
+testFilesOutput/
