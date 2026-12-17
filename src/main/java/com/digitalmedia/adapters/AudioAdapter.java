@@ -34,15 +34,19 @@ public class AudioAdapter implements Asset {
 
     @Override
     public String extractMetadata() {
-        if (!validate()) {
+        if (!validate())
             return "Invalid audio";
-        }
-
-        return library.getAudioInfo(getFilePath());
+        ExternalAudioLibrary.AudioTags t = library.readAudioTags(getFilePath());
+        long seconds = t.durationMs / 1000; // ms -> s
+        int hz = (int) Math.round(t.sampleRateKHz * 1000); // kHz -> Hz
+        int channels = t.channelMode.equals("mono") ? 1 : 2;
+        return "Duration: " + seconds + " seconds, Sample Rate: " + hz + " Hz, Channels: " + channels;
     }
 
     @Override
     public String generatePreview() {
-        return audioAsset.generatePreview();
+        if (!validate())
+            return "Cannot generate preview: Invalid audio";
+        return "Audio Preview: " + getFileName() + " | " + library.renderWaveform(getFilePath(), 20);
     }
 }
