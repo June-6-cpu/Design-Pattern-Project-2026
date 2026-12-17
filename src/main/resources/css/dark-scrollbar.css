@@ -1,0 +1,87 @@
+
+/* ScrollPane background */
+.scroll-pane {
+    -fx-background: #10121A;
+    -fx-background-color: #10121A;
+    -fx-border-color: transparent;
+}
+
+.scroll-pane .viewport {
+    -fx-background-color: #10121A;
+}
+
+/* Vertical scrollbar */
+.scroll-bar:vertical {
+    -fx-background-color: #10121A;
+    -fx-pref-width: 10px;
+    -fx-padding: 2px;
+}
+
+.scroll-bar:vertical .track {
+    -fx-background-color: #191C28;
+    -fx-background-radius: 10px;
+}
+
+.scroll-bar:vertical .thumb {
+    -fx-background-color: #51466F;
+    -fx-background-radius: 10px;
+}
+
+.scroll-bar:vertical .thumb:hover {
+    -fx-background-color: #8B75E8;
+}
+
+/* Remove arrows */
+.scroll-bar .increment-button,
+.scroll-bar .decrement-button {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+}
+
+.scroll-bar .increment-arrow,
+.scroll-bar .decrement-arrow {
+    -fx-shape: "";
+    -fx-padding: 0;
+}
+
+/* Filter dropdown */
+.combo-box {
+    -fx-background-color: #191C28;
+    -fx-background-radius: 8px;
+    -fx-border-color: #393448;
+    -fx-border-radius: 8px;
+    -fx-border-width: 1px;
+}
+
+.combo-box:hover {
+    -fx-border-color: #8B75E8;
+}
+
+.combo-box .list-cell {
+    -fx-text-fill: #F1F0F7;
+    -fx-background-color: transparent;
+    -fx-padding: 8px;
+}
+
+.combo-box .arrow {
+    -fx-background-color: #8B75E8;
+}
+
+.combo-box-popup .list-view {
+    -fx-background-color: #191C28;
+    -fx-border-color: #393448;
+}
+
+.combo-box-popup .list-cell {
+    -fx-background-color: #191C28;
+    -fx-text-fill: #F1F0F7;
+}
+
+.combo-box-popup .list-cell:hover {
+    -fx-background-color: #302941;
+}
+
+.combo-box-popup .list-cell:selected {
+    -fx-background-color: #39304F;
+    -fx-text-fill: #B9A8FF;
+}
