@@ -7,6 +7,21 @@ import com.digitalmedia.model.ProjectVisibility;
 import com.digitalmedia.model.Role;
 import com.digitalmedia.model.User;
 import com.digitalmedia.workspace.ProjectWorkspace;
+import com.digitalmedia.assets.Asset;
+import com.digitalmedia.review.ReviewWorkflow;
+import com.digitalmedia.security.PermissionManager;
+
+import com.digitalmedia.export.ExportManager;
+import com.digitalmedia.export.ProjectExporter;
+import com.digitalmedia.export.ExportStrategy;
+import com.digitalmedia.export.SocialExportStrategy;
+import com.digitalmedia.export.ExportableProject;
+import com.digitalmedia.export.ExportSummary;
+import com.digitalmedia.export.ExportJob;
+import com.digitalmedia.export.ExportObserver;
+
+import java.util.HashMap;
+import java.util.Map;
 
 import java.util.List;
 
@@ -14,10 +29,22 @@ public class DigitalMediaStudio {
 
     private final UserManager userManager;
     private final ProjectWorkspace projectWorkspace;
+    private final PermissionManager permissionManager;
+    private final Map<String, ReviewWorkflow> reviewWorkflows;
+
+    private final ExportManager exportManager;
+    private final ProjectExporter projectExporter;
 
     public DigitalMediaStudio() {
         this.userManager = new UserManager();
         this.projectWorkspace = new ProjectWorkspace();
+        this.permissionManager = new PermissionManager();
+        this.reviewWorkflows = new HashMap<>();
+
+        this.exportManager = new ExportManager(
+                new SocialExportStrategy()
+        );
+        this.projectExporter = new ProjectExporter(exportManager);
     }
 
     // Register a user in the studio
@@ -124,5 +151,129 @@ public class DigitalMediaStudio {
 
         return projectWorkspace.getVersions(
                 projectId, user);
+    }
+
+    // Retrieve the latest saved project version
+    public ProjectVersion getLatestVersion(
+            String projectId, String userId) {
+
+        User user = userManager.getUserById(userId);
+
+        return projectWorkspace.getLatestVersion(
+                projectId, user);
+    }
+
+    // Import an asset into a project
+    public Asset importAsset(
+            String projectId, String userId, String filePath) {
+
+        User user = userManager.getUserById(userId);
+
+        return projectWorkspace.importAsset(
+                projectId, user, filePath);
+    }
+
+    // Create a review workflow for a project
+    public ReviewWorkflow createReviewWorkflow(
+            String projectId, String userId) {
+
+        User user = userManager.getUserById(userId);
+        Project project = projectWorkspace.getProject(projectId, user);
+
+        if (reviewWorkflows.containsKey(projectId)) {
+            throw new IllegalStateException(
+                    "A review workflow already exists for this project."
+            );
+        }
+
+        ReviewWorkflow workflow =
+                new ReviewWorkflow(project, permissionManager);
+
+        reviewWorkflows.put(projectId, workflow);
+        return workflow;
+    }
+
+    // Retrieve a project's review workflow
+    public ReviewWorkflow getReviewWorkflow(String projectId) {
+        ReviewWorkflow workflow = reviewWorkflows.get(projectId);
+
+        if (workflow == null) {
+            throw new IllegalArgumentException(
+                    "Review workflow not found for this project."
+            );
+        }
+
+        return workflow;
+    }
+
+    // Submit a project for review
+    public void submitForReview(String projectId, String userId) {
+        User user = userManager.getUserById(userId);
+        getReviewWorkflow(projectId).submit(user);
+    }
+
+    // Approve a project
+    public void approveProject(
+            String projectId, String reviewerId, String comment) {
+
+        User reviewer = userManager.getUserById(reviewerId);
+        getReviewWorkflow(projectId).approve(reviewer, comment);
+    }
+
+    // Reject a project
+    public void rejectProject(
+            String projectId, String reviewerId, String comment) {
+
+        User reviewer = userManager.getUserById(reviewerId);
+        getReviewWorkflow(projectId).reject(reviewer, comment);
+    }
+
+    // Publish an approved project
+    public void publishProject(String projectId, String publisherId) {
+        User publisher = userManager.getUserById(publisherId);
+        getReviewWorkflow(projectId).publish(publisher);
+    }
+
+    // Change the export preset
+    public void setExportStrategy(ExportStrategy strategy) {
+        exportManager.setStrategy(strategy);
+    }
+
+    // Attach an export observer
+    public void addExportObserver(ExportObserver observer) {
+        exportManager.addObserver(observer);
+    }
+
+    // Export a project immediately (approval required)
+    public ExportSummary exportProject(
+            String projectId, ExportableProject content) {
+
+        return projectExporter.export(
+                getReviewWorkflow(projectId), content
+        );
+    }
+
+    // Queue an export job (approval required)
+    public ExportJob enqueueExport(
+            String projectId, ExportableProject content) {
+
+        return projectExporter.enqueue(
+                getReviewWorkflow(projectId), content
+        );
+    }
+
+    // Run the next queued export
+    public ExportJob runNextExport() {
+        return exportManager.runNext();
+    }
+
+    // Run all queued exports
+    public void runAllExports() {
+        exportManager.runAll();
+    }
+
+    // Retrieve export jobs
+    public List<ExportJob> getExportJobs() {
+        return exportManager.getJobs();
     }
 }

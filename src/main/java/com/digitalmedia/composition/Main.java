@@ -1,5 +1,5 @@
-package com.digitalmedia.composition;
 
+package com.digitalmedia.composition;
 
 import com.digitalmedia.assets.Asset;
 import com.digitalmedia.assets.VideoAsset;
@@ -26,163 +26,171 @@ public class Main {
         System.out.println("Audio valid: " + audio.validate());
         System.out.println("Text valid: " + text.validate());
 
-        // =====================================
-        // 2. CREATE CLIPS
-        // =====================================
-
-        Clip openingVideo = new Clip(
-                "Opening Video", video, 0, 30);
-
-        Clip secondVideo = new Clip(
-                "Second Video", video, 30, 50);
-
-        Clip backgroundImage = new Clip(
-                "Background Image", image, 0, 60);
-
-        Clip backgroundMusic = new Clip(
-                "Background Music", audio, 0, 60);
-
-        Clip titleText = new Clip(
-                "Opening Title", text, 5, 15);
 
         // =====================================
-        // 3. CREATE LAYERS
+        // 2. CREATE COMPOSITION MANAGER
         // =====================================
 
-        Layer videoLayer = new Layer("Video Layer");
-        Layer imageLayer = new Layer("Image Layer");
-        Layer audioLayer = new Layer("Audio Layer");
-        Layer textLayer = new Layer("Text Layer");
+        CompositionManager manager =
+                new CompositionManager("Birthday Project");
+
+
+        // =====================================
+        // 3. CREATE SCENES
+        // =====================================
+
+        Scene introduction = manager.createScene("Introduction");
+        Scene mainEvent = manager.createScene("Main Event");
+
+        Scene nestedScene =
+                manager.createNestedScene(introduction, "Opening Montage");
+
 
         // =====================================
         // 4. CREATE TRACKS
         // =====================================
 
-        Track videoTrack = new Track("Video Track");
-        Track audioTrack = new Track("Audio Track");
-        Track textTrack = new Track("Text Track");
+        Track videoTrack =
+                manager.addTrack(introduction, "Video Track");
+
+        Track audioTrack =
+                manager.addTrack(introduction, "Audio Track");
+
+        Track textTrack =
+                manager.addTrack(introduction, "Text Track");
+
+        Track montageTrack =
+                manager.addTrack(nestedScene, "Montage Video Track");
+
+        Track mainEventTrack =
+                manager.addTrack(mainEvent, "Main Event Video Track");
+
 
         // =====================================
-        // 5. CREATE SCENES
+        // 5. CREATE LAYERS
         // =====================================
 
-        Scene introduction = new Scene("Introduction");
-        Scene mainEvent = new Scene("Main Event");
-        Scene nestedScene = new Scene("Opening Montage");
+        Layer videoLayer =
+                manager.addLayer(videoTrack, "Video Layer");
+
+        Layer imageLayer =
+                manager.addLayer(videoTrack, "Image Layer");
+
+        Layer audioLayer =
+                manager.addLayer(audioTrack, "Audio Layer");
+
+        Layer textLayer =
+                manager.addLayer(textTrack, "Text Layer");
+
+        Layer montageLayer =
+                manager.addLayer(montageTrack, "Montage Layer");
+
+        Layer mainEventLayer =
+                manager.addLayer(mainEventTrack, "Main Event Layer");
+
 
         // =====================================
-        // 6. BUILD THE COMPOSITION TREE
+        // 6. ADD CLIPS
         // =====================================
 
-        // Add clips to layers.
-        videoLayer.addChild(openingVideo);
-        videoLayer.addChild(secondVideo);
+        Clip openingVideo = manager.addClip(
+                videoLayer, "Opening Video", video, 0, 30);
 
-        imageLayer.addChild(backgroundImage);
-        audioLayer.addChild(backgroundMusic);
-        textLayer.addChild(titleText);
+        Clip secondVideo = manager.addClip(
+                videoLayer, "Second Video", video, 30, 50);
 
-        // Add layers to tracks.
-        videoTrack.addChild(videoLayer);
-        videoTrack.addChild(imageLayer);
+        Clip backgroundImage = manager.addClip(
+                imageLayer, "Background Image", image, 0, 60);
 
-        audioTrack.addChild(audioLayer);
-        textTrack.addChild(textLayer);
+        Clip backgroundMusic = manager.addClip(
+                audioLayer, "Background Music", audio, 0, 60);
 
-        // Add tracks to scenes.
-        introduction.addChild(videoTrack);
-        introduction.addChild(audioTrack);
-        introduction.addChild(textTrack);
+        Clip titleText = manager.addClip(
+                textLayer, "Opening Title", text, 5, 15);
 
-        // Demonstrate a nested scene containing actual media.
+        Clip montageClip = manager.addClip(
+                montageLayer, "Montage Clip", video, 0, 10);
 
-        Layer montageLayer = new Layer("Montage Layer");
+        Clip mainEventClip = manager.addClip(
+                mainEventLayer, "Main Event Clip", video, 0, 40);
 
-        Clip montageClip = new Clip(
-                "Montage Clip", video, 0, 10);
-
-        montageLayer.addChild(montageClip);
-
-        Track montageTrack = new Track("Montage Video Track");
-
-        montageTrack.addChild(montageLayer);
-
-        nestedScene.addChild(montageTrack);
-
-        introduction.addChild(nestedScene);
-
-    
-
-        // Create another scene.
-        Track mainEventTrack = new Track("Main Event Video Track");
-        Layer mainEventLayer = new Layer("Main Event Layer");
-
-        Clip mainEventClip = new Clip(
-                "Main Event Clip", video, 0, 40);
-
-        mainEventLayer.addChild(mainEventClip);
-        mainEventTrack.addChild(mainEventLayer);
-        mainEvent.addChild(mainEventTrack);
 
         // =====================================
-        // 7. CREATE THE PROJECT
-        // =====================================
-
-        CompositionManager manager = new CompositionManager("Birthday Project");
-
-        manager.addScene(introduction);
-        manager.addScene(mainEvent);
-
-        // =====================================
-        // 8. DISPLAY INITIAL COMPOSITION
+        // 7. DISPLAY INITIAL COMPOSITION
         // =====================================
 
         System.out.println("\n=== INITIAL COMPOSITION ===");
         manager.displayComposition();
 
+
         // =====================================
-        // 9. TIMELINE OPERATIONS
+        // 8. TIMELINE OPERATIONS
         // =====================================
 
-        Timeline timeline = new Timeline();
+        System.out.println("\n=== TIMELINE OPERATIONS ===");
 
         // Add a temporary clip.
-        Clip temporaryClip = new Clip(
-                "Temporary Clip", image, 60, 70);
+        Clip temporaryClip = manager.addClip(
+                imageLayer, "Temporary Clip", image, 60, 70);
 
-        timeline.addClip(imageLayer, temporaryClip);
+        System.out.println("Temporary clip added.");
 
         // Remove the temporary clip.
-        timeline.removeClip(imageLayer, temporaryClip);
+        manager.removeClip(imageLayer, temporaryClip);
+
+        System.out.println("Temporary clip removed.");
 
         // Move the second video clip.
-        timeline.moveClip(videoLayer, secondVideo, 40);
+        manager.moveClip(videoLayer, secondVideo, 40);
+
+        System.out.println("Second video moved.");
 
         // Trim the beginning.
-        timeline.trimClipStart(videoLayer, secondVideo, 42);
+        manager.trimClipStart(videoLayer, secondVideo, 42);
+
+        System.out.println("Second video start trimmed.");
 
         // Trim the end.
-        timeline.trimClipEnd(videoLayer, secondVideo, 48);
+        manager.trimClipEnd(videoLayer, secondVideo, 48);
 
-        // Reorder the clips inside the video layer.
-        timeline.reorderClips(videoLayer, 0, 1);
+        System.out.println("Second video end trimmed.");
+
+        // Reorder clips inside the video layer.
+        manager.reorderClips(videoLayer, 0, 1);
+
+        System.out.println("Video clips reordered.");
+
 
         // =====================================
-        // 10. ENABLE / DISABLE LAYER
+        // 9. ENABLE / DISABLE LAYER
         // =====================================
 
         System.out.println("\n=== LAYER ENABLE/DISABLE TEST ===");
 
-        audioLayer.disable();
+        manager.setLayerEnabled(audioLayer, false);
+
         System.out.println(
                 "Audio layer enabled: " + audioLayer.isEnabled());
 
-        audioLayer.enable();
+        manager.setLayerEnabled(audioLayer, true);
+
         System.out.println(
                 "Audio layer enabled: " + audioLayer.isEnabled());
+
 
         // =====================================
-        // TEST INVALID COMPOSITION STRUCTURES
+        // 10. REORDER COMPOSITION CHILDREN
+        // =====================================
+
+        System.out.println("\n=== REORDER COMPOSITION TEST ===");
+
+        manager.reorderChildren(videoTrack, 0, 1);
+
+        System.out.println("Video track children reordered.");
+
+
+        // =====================================
+        // 11. TEST INVALID COMPOSITION STRUCTURES
         // =====================================
 
         System.out.println("\n=== INVALID STRUCTURE TESTS ===");
@@ -208,15 +216,17 @@ public class Main {
             System.out.println("Correctly rejected circular composition.");
         }
 
+
         // =====================================
-        // 11. DISPLAY FINAL COMPOSITION
+        // 12. DISPLAY FINAL COMPOSITION
         // =====================================
 
         System.out.println("\n=== FINAL COMPOSITION ===");
         manager.displayComposition();
 
+
         // =====================================
-        // 12. DISPLAY UPDATED CLIP INFORMATION
+        // 13. DISPLAY UPDATED CLIP INFORMATION
         // =====================================
 
         System.out.println("\n=== UPDATED CLIP ===");

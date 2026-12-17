@@ -13,6 +13,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import com.digitalmedia.assets.Asset;
+import com.digitalmedia.importers.ImporterRegistry;
 
 public class ProjectWorkspace {
 
@@ -188,4 +190,21 @@ public class ProjectWorkspace {
         return projectVersions.get(projectVersions.size() - 1);
     }
 
+    // Import an asset and attach it to an existing project
+    public Asset importAsset(
+            String projectId, User user, String filePath) {
+
+        Project project = findProject(projectId);
+
+        permissionManager.requirePermission(
+                user, project, PermissionAction.EDIT_PROJECT);
+
+        Asset asset = ImporterRegistry
+                .forFile(filePath)
+                .importAsset(filePath);
+
+        project.addAsset(asset);
+
+        return asset;
+    }
 }

@@ -5,8 +5,9 @@ import com.digitalmedia.studio.DigitalMediaStudio;
 import com.digitalmedia.model.Project;
 import com.digitalmedia.model.ProjectVersion;
 import com.digitalmedia.model.Role;
-
+import com.digitalmedia.assets.Asset;
 import java.util.List;
+
 
 public class FacadeTest {
 
@@ -111,28 +112,94 @@ public class FacadeTest {
 
         System.out.println("PASSED: Collaborator removed through Facade.");
 
-        // Create a project version
-        ProjectVersion version = studio.createVersion(
+
+        // =====================================
+        // TEST PROJECT VERSION HISTORY
+        // =====================================
+
+        // Create the first version.
+        ProjectVersion version1 = studio.createVersion(
                 project.getId(),
                 creator.getId()
         );
 
-        if (version.getVersionNumber() != 1) {
-            throw new AssertionError("Version creation failed.");
+        if (version1.getVersionNumber() != 1) {
+            throw new AssertionError("First version creation failed.");
         }
 
-        // Retrieve version history
+        // Update the project after the first version.
+        studio.updateProject(
+                project.getId(),
+                creator.getId(),
+                "Updated Travel Video",
+                "Second version description"
+        );
+
+        // Create the second version.
+        ProjectVersion version2 = studio.createVersion(
+                project.getId(),
+                creator.getId()
+        );
+
+        if (version2.getVersionNumber() != 2) {
+            throw new AssertionError("Second version creation failed.");
+        }
+
+        // Retrieve version history.
         List<ProjectVersion> versions = studio.getVersions(
                 project.getId(),
                 creator.getId()
         );
 
-        if (versions.size() != 1) {
+        if (versions.size() != 2) {
             throw new AssertionError("Version history retrieval failed.");
         }
 
-        System.out.println("PASSED: Project version created through Facade.");
-        System.out.println("PASSED: Version history retrieved through Facade.");
+        // Retrieve the latest version.
+        ProjectVersion latest = studio.getLatestVersion(
+                project.getId(),
+                creator.getId()
+        );
+
+        if (latest == null || latest.getVersionNumber() != 2) {
+            throw new AssertionError("Latest version retrieval failed.");
+        }
+
+        // Verify that each version preserves its own project details.
+        if (!version1.getProjectName().equals("Updated Travel Video")) {
+            throw new AssertionError("First version name is incorrect.");
+        }
+
+        if (!version2.getDescription().equals("Second version description")) {
+            throw new AssertionError("Second version description is incorrect.");
+        }
+
+        System.out.println("PASSED: First project version created.");
+        System.out.println("PASSED: Second project version created.");
+        System.out.println("PASSED: Both versions retrieved.");
+        System.out.println("PASSED: Latest version retrieved.");
+        System.out.println("PASSED: Version snapshots preserve project details.");
+
+
+        // Import an asset into the project
+        Asset asset = studio.importAsset(
+                project.getId(),
+                creator.getId(),
+                "testFiles/photo.png"
+        );
+
+        System.out.println("Imported: " + asset.getFileName());
+
+        Project projectWithAsset = studio.getProject(
+                project.getId(),
+                creator.getId()
+        );
+
+        System.out.println("Project assets: "
+                + projectWithAsset.getAssets().size());
+
+        System.out.println("Metadata: " + asset.extractMetadata());
+        System.out.println("Preview: " + asset.generatePreview());
 
         // Delete the project
         studio.deleteProject(
