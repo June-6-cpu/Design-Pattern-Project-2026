@@ -1,5 +1,5 @@
 package com.digitalmedia.Decorator.Rendering;
-import Decorator.*;
+import com.digitalmedia.Decorator.*;
 import com.digitalmedia.Decorator.OperationInterfaces.ImageOperation;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;

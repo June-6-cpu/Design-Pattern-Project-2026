@@ -1,6 +1,6 @@
 package com.digitalmedia.Decorator.Rendering;
 
-import Decorator.*;
+import com.digitalmedia.Decorator.*;
 import com.digitalmedia.Decorator.OperationInterfaces.VideoOperation;
 import java.io.IOException;
 import java.nio.file.Files;

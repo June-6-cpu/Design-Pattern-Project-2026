@@ -1,6 +1,6 @@
 package com.digitalmedia.Decorator.Rendering;
 
-import Decorator.*;
+import com.digitalmedia.Decorator.*;
 import com.digitalmedia.Decorator.OperationInterfaces.AudioOperation;
 import javax.sound.sampled.*;
 import java.io.ByteArrayInputStream;
