@@ -8,6 +8,8 @@ public abstract class BaseAsset implements Asset {
     protected String filePath;
 
     public BaseAsset(String filePath) {
+        if (filePath == null || filePath.isBlank())
+            throw new IllegalArgumentException("File path cannot be empty");
         this.filePath = filePath;
         this.fileName = new File(filePath).getName();
     }
@@ -25,7 +27,7 @@ public abstract class BaseAsset implements Asset {
     @Override
     public final boolean validate() {
         File file = new File(filePath);
-        if (!file.exists() || !file.isFile()) {
+        if (!file.exists() || !file.isFile() || file.length() == 0) {
             return false;
         }
         return validateContent();

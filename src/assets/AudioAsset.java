@@ -33,6 +33,7 @@ public class AudioAsset extends BaseAsset {
 
     @Override
     public String extractMetadata() {
+
         try (
                 AudioInputStream audio = AudioSystem.getAudioInputStream(new File(filePath))) {
 
@@ -41,7 +42,9 @@ public class AudioAsset extends BaseAsset {
             sampleRate = format.getSampleRate();
             channels = format.getChannels();
 
-            duration = (long) (audio.getFrameLength() / format.getFrameRate());
+            long frames = audio.getFrameLength();
+            float rate = format.getFrameRate();
+            duration = (frames > 0 && rate > 0) ? (long) (frames / rate) : 0;
 
             return "Duration: " + duration + " seconds"
                     + ", Sample Rate: " + sampleRate + " Hz"
