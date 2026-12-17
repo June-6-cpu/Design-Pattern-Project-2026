@@ -1,5 +1,5 @@
 package com.digitalmedia.Command;
-import Decorator.Decorators.EffectDecorator;
+import com.digitalmedia.Decorator.Decorators.EffectDecorator;
 
 public class ApplyEffectCommand extends MediaEditCommand {
 

@@ -1,7 +1,7 @@
-package src.tests;
+package com.digitalmedia;
 
-import src.assets.Asset;
-import src.importers.*;
+import com.digitalmedia.assets.Asset;
+import com.digitalmedia.importers.*;
 import java.util.ArrayList;
 import java.util.List;
 

@@ -1,12 +1,11 @@
 package com.digitalmedia.importers;
 
-<<<<<<< HEAD
-import src.assets.Asset;
-import src.adapters.AudioAdapter;
-=======
-import assets.Asset;
-import assets.AudioAsset;
->>>>>>> origin/main
+import com.digitalmedia.assets.Asset;
+import com.digitalmedia.adapters.AudioAdapter;
+
+import com.digitalmedia.assets.Asset;
+import com.digitalmedia.assets.AudioAsset;
+
 
 public class AudioImporter extends AssetImporter {
 

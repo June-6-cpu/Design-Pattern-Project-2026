@@ -1,5 +1,5 @@
 package com.digitalmedia.Command;
-import Decorator.Decorators.VolumeDecorator;
+import com.digitalmedia.Decorator.Decorators.VolumeDecorator;
 
 public class VolumeCommand extends MediaEditCommand {
 

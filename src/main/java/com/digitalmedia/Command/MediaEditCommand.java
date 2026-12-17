@@ -1,5 +1,5 @@
 package com.digitalmedia.Command;
-import Decorator.*;
+import com.digitalmedia.Decorator.*;
 
 import java.util.function.Function;
 

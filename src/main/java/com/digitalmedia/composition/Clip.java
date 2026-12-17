@@ -1,5 +1,5 @@
 package com.digitalmedia.composition;
-import assets.Asset;
+import com.digitalmedia.assets.Asset;
 
 public class Clip implements CompositionComponent {
 

@@ -1,12 +1,11 @@
 package com.digitalmedia.importers;
 
-<<<<<<< HEAD
-import src.assets.Asset;
-import src.adapters.ImageAdapter;
-=======
-import assets.Asset;
-import assets.ImageAsset;
->>>>>>> origin/main
+import com.digitalmedia.assets.Asset;
+import com.digitalmedia.adapters.ImageAdapter;
+
+import com.digitalmedia.assets.Asset;
+import com.digitalmedia.assets.ImageAsset;
+
 
 public class ImageImporter extends AssetImporter {
     @Override

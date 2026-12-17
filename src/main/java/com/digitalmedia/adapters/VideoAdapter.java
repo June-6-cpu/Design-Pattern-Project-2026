@@ -1,7 +1,7 @@
 package com.digitalmedia.adapters;
 
-import assets.Asset;
-import assets.VideoAsset;
+import com.digitalmedia.assets.Asset;
+import com.digitalmedia.assets.VideoAsset;
 
 public class VideoAdapter implements Asset {
 

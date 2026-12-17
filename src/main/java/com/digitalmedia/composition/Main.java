@@ -1,11 +1,11 @@
 package com.digitalmedia.composition;
 
 
-import assets.Asset;
-import assets.VideoAsset;
-import assets.ImageAsset;
-import assets.AudioAsset;
-import assets.TextAsset;
+import com.digitalmedia.assets.Asset;
+import com.digitalmedia.assets.VideoAsset;
+import com.digitalmedia.assets.ImageAsset;
+import com.digitalmedia.assets.AudioAsset;
+import com.digitalmedia.assets.TextAsset;
 
 public class Main {
 

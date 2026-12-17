@@ -1,4 +1,4 @@
-package src.importers;
+package com.digitalmedia.importers;
 
 import java.util.Map;
 

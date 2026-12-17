@@ -1,5 +1,5 @@
 package com.digitalmedia.Command;
-import Decorator.Decorators.TextOverlayDecorator;
+import com.digitalmedia.Decorator.Decorators.TextOverlayDecorator;
 
 public class AddTextCommand extends MediaEditCommand {
 

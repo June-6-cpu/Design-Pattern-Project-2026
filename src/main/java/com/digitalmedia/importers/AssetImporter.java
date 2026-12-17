@@ -1,6 +1,6 @@
 package com.digitalmedia.importers;
 
-import assets.Asset;
+import com.digitalmedia.assets.Asset;
 
 public abstract class AssetImporter {
 

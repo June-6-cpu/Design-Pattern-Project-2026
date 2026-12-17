@@ -1,12 +1,11 @@
 package com.digitalmedia.importers;
 
-<<<<<<< HEAD
-import src.assets.Asset;
-import src.adapters.VideoAdapter;
-=======
-import assets.Asset;
-import assets.VideoAsset;
->>>>>>> origin/main
+import com.digitalmedia.assets.Asset;
+import com.digitalmedia.adapters.VideoAdapter;
+
+import com.digitalmedia.assets.Asset;
+import com.digitalmedia.assets.VideoAsset;
+
 
 public class VideoImporter extends AssetImporter {
 

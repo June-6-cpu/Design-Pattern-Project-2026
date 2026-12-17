@@ -1,7 +1,7 @@
 package com.digitalmedia.adapters;
 
-import assets.Asset;
-import assets.ImageAsset;
+import com.digitalmedia.assets.Asset;
+import com.digitalmedia.assets.ImageAsset;
 
 public class ImageAdapter implements Asset {
 

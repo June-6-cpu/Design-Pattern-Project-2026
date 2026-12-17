@@ -1,5 +1,5 @@
 package com.digitalmedia.Command;
-import Decorator.Decorators.RotateDecorator;
+import com.digitalmedia.Decorator.Decorators.RotateDecorator;
 
 public class RotateCommand extends MediaEditCommand {
 

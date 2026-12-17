@@ -1,6 +1,6 @@
 package com.digitalmedia.Command;
 
-import Decorator.*;
+import com.digitalmedia.Decorator.*;
 
 
 public class Editor {

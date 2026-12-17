@@ -1,7 +1,7 @@
 package com.digitalmedia.adapters;
 
-import assets.Asset;
-import assets.AudioAsset;
+import com.digitalmedia.assets.Asset;
+import com.digitalmedia.assets.AudioAsset;
 
 public class AudioAdapter implements Asset {
     private AudioAsset audioAsset;

@@ -1,5 +1,5 @@
 package com.digitalmedia.Command;
-import Decorator.Decorators.CropDecorator;
+import com.digitalmedia.Decorator.Decorators.CropDecorator;
 
 public class CropCommand extends MediaEditCommand {
 

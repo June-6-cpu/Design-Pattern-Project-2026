@@ -1,5 +1,5 @@
 package com.digitalmedia.Decorator.Decorators;
-import Decorator.Rendering.AudioRenderer;
+import com.digitalmedia.Decorator.Rendering.AudioRenderer;
 import javax.sound.sampled.AudioInputStream;
 
 import com.digitalmedia.Decorator.MediaComponent;

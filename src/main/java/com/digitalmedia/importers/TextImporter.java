@@ -1,7 +1,7 @@
 package com.digitalmedia.importers;
 
-import assets.Asset;
-import assets.TextAsset;
+import com.digitalmedia.assets.Asset;
+import com.digitalmedia.assets.TextAsset;
 
 public class TextImporter extends AssetImporter {
 
