@@ -4,6 +4,9 @@ import java.time.LocalDateTime;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.UUID;
+import com.digitalmedia.assets.Asset;
+import java.util.ArrayList;
+import java.util.List;
 
 public class Project implements ProjectResource {
 
@@ -15,6 +18,8 @@ public class Project implements ProjectResource {
     private ProjectVisibility visibility;
     private final LocalDateTime createdAt;
     private LocalDateTime updatedAt;
+    private final List<Asset> assets = new ArrayList<>();
+
 
     public Project(String name, String description, User owner) {
         if (name == null || name.isBlank()) {
@@ -116,5 +121,20 @@ public class Project implements ProjectResource {
 
     private void updateTimestamp() {
         this.updatedAt = LocalDateTime.now();
+    }
+
+    public void addAsset(Asset asset) {
+        if (asset == null) {
+            throw new IllegalArgumentException("Asset cannot be null.");
+        }
+        assets.add(asset);
+    }
+
+    public List<Asset> getAssets() {
+        return List.copyOf(assets);
+    }
+
+    public void removeAsset(Asset asset) {
+        assets.remove(asset);
     }
 }
