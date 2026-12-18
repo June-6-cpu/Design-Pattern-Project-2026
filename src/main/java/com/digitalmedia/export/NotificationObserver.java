@@ -13,7 +13,7 @@ public class NotificationObserver implements ExportObserver {
     public NotificationObserver(boolean print) { this.print = print; }
 
     @Override
-    public void update(ExportJob job) {
+    public synchronized void update(ExportJob job) {
         String message;
         if (job.getStatus() == ExportStatus.COMPLETED) {
             message = "Export finished: " + job.getSummary();
@@ -27,5 +27,5 @@ public class NotificationObserver implements ExportObserver {
         if (print) System.out.println("  NOTIFY  " + message);
     }
 
-    public List<String> getNotifications() { return List.copyOf(notifications); }
+    public synchronized List<String> getNotifications() { return List.copyOf(notifications); }
 }

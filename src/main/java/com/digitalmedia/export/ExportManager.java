@@ -50,7 +50,7 @@ public class ExportManager {
     }
 
     // The job keeps the strategy that was selected when it was queued.
-    public ExportJob enqueue(ExportableProject project) {
+    public synchronized ExportJob enqueue(ExportableProject project) {
         if (project == null)
             throw new IllegalArgumentException("A project is required");
         ExportJob job = new ExportJob(nextJobId++, project, strategy, stepDelayMs);
@@ -61,7 +61,8 @@ public class ExportManager {
     }
 
     public ExportJob runNext() {
-        ExportJob job = queue.pollFirst();
+        ExportJob job;
+        synchronized (this) { job = queue.pollFirst(); }
         if (job == null)
             throw new IllegalStateException("The export queue is empty");
         job.run();
@@ -74,5 +75,17 @@ public class ExportManager {
 
     public List<ExportJob> getQueue() { return List.copyOf(queue); }
 
-    public List<ExportJob> getJobs() { return List.copyOf(allJobs); }
+    public synchronized List<ExportJob> getJobs() { return List.copyOf(allJobs); }
+
+    public ExportJob runJob(int id) {
+        ExportJob job;
+        synchronized (this) {
+            job = queue.stream().filter(j -> j.getId() == id).findFirst()
+                    .orElseThrow(() -> new IllegalStateException(
+                            "Job #" + id + " is not queued"));
+            queue.remove(job);
+        }
+        job.run();
+        return job;
+    }
 }

@@ -85,6 +85,7 @@ public class DigitalMediaStudio {
         User user = userManager.getUserById(userId);
 
         projectWorkspace.deleteProject(projectId, user);
+        reviewWorkflows.remove(projectId);
     }
 
     // Assign a registered user to an existing project
@@ -290,5 +291,28 @@ public class DigitalMediaStudio {
     // Update a registered user's role
     public void updateUserRole(String userId, Role newRole) {
         userManager.updateUserRole(userId, newRole);
+    }
+
+    public synchronized ReviewWorkflow ensureReviewWorkflow(
+            String projectId, String userId) {
+
+        ReviewWorkflow workflow = reviewWorkflows.get(projectId);
+        return workflow != null
+                ? workflow : createReviewWorkflow(projectId, userId);
+    }
+
+    public void removeAsset(
+            String projectId, String userId, Asset asset) {
+
+        User user = userManager.getUserById(userId);
+        projectWorkspace.removeAsset(projectId, user, asset);
+    }
+
+    public void setExportStepDelayMs(int delayMs) {
+        exportManager.setStepDelayMs(delayMs);
+    }
+
+    public ExportJob runExport(int jobId) {
+        return exportManager.runJob(jobId);
     }
 }

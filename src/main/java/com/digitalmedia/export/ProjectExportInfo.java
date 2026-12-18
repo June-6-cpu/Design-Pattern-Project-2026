@@ -19,6 +19,7 @@ public class ProjectExportInfo implements ExportableProject {
         this.sourceSizeMb = sourceSizeMb;
     }
 
+    public ProjectResource getProject() { return project; }
     @Override public String getName() { return project.getName(); }
     @Override public int getDurationSeconds() { return durationSeconds; }
     @Override public double getSourceSizeMb() { return sourceSizeMb; }

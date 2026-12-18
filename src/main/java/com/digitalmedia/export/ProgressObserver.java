@@ -16,7 +16,7 @@ public class ProgressObserver implements ExportObserver {
     public ProgressObserver(boolean print) { this.print = print; }
 
     @Override
-    public void update(ExportJob job) {
+    public synchronized void update(ExportJob job) {
         List<Integer> values = progressByJob.computeIfAbsent(job.getId(), k -> new ArrayList<>());
         int p = job.getProgress();
         if (!values.isEmpty() && values.get(values.size() - 1) == p) return;  // no change
@@ -29,7 +29,7 @@ public class ProgressObserver implements ExportObserver {
         return "[" + "#".repeat(filled) + ".".repeat(10 - filled) + "] " + percent + "%";
     }
 
-    public List<Integer> getProgressValues(int jobId) {
+    public synchronized List<Integer> getProgressValues(int jobId) {
         return List.copyOf(progressByJob.getOrDefault(jobId, List.of()));
     }
 }

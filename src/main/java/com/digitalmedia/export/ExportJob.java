@@ -14,10 +14,10 @@ public class ExportJob {
     private final int stepDelayMs;
     private final List<ExportObserver> observers = new ArrayList<>();
 
-    private ExportStatus status = ExportStatus.QUEUED;
-    private int progress = 0;
-    private ExportSummary summary;
-    private String errorMessage;
+    private volatile ExportStatus status = ExportStatus.QUEUED;
+    private volatile int progress = 0;
+    private volatile ExportSummary summary;
+    private volatile String errorMessage;
     private int failAtPercent = -1;
 
     public ExportJob(int id, ExportableProject project, ExportStrategy strategy) {
@@ -96,6 +96,7 @@ public class ExportJob {
     }
 
     // ---- State that observers read ----
+    public ExportableProject getExportableProject() { return project; }
     public int getId()                 { return id; }
     public ExportStatus getStatus()    { return status; }
     public int getProgress()           { return progress; }

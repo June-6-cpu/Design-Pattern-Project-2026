@@ -207,4 +207,15 @@ public class ProjectWorkspace {
 
         return asset;
     }
+
+    public void removeAsset(
+            String projectId, User user, Asset asset) {
+
+        Project project = findProject(projectId);
+
+        permissionManager.requirePermission(
+                user, project, PermissionAction.EDIT_PROJECT);
+
+        project.removeAsset(asset);
+    }
 }

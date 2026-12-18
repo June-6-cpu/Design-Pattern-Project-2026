@@ -11,7 +11,7 @@ public class JobHistoryObserver implements ExportObserver {
     private final List<String> entries = new ArrayList<>();
 
     @Override
-    public void update(ExportJob job) {
+    public synchronized void update(ExportJob job) {
         if (lastStatus.get(job.getId()) == job.getStatus()) return;   // status unchanged
         lastStatus.put(job.getId(), job.getStatus());
 
@@ -22,5 +22,5 @@ public class JobHistoryObserver implements ExportObserver {
         entries.add(entry);
     }
 
-    public List<String> getEntries() { return List.copyOf(entries); }
+    public synchronized List<String> getEntries() { return List.copyOf(entries); }
 }

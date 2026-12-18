@@ -30,7 +30,18 @@ import javafx.util.Duration;
 import javafx.scene.control.ProgressBar;
 
 import com.digitalmedia.studio.DigitalMediaStudio;
+import com.digitalmedia.model.Project;
+import com.digitalmedia.review.ReviewWorkflow;
+import com.digitalmedia.export.ExportStrategy;
+import java.util.Set;
+import java.util.HashSet;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import javafx.application.Platform;
 import com.digitalmedia.model.Role;
+import com.digitalmedia.export.ExportSummary;
+import com.digitalmedia.export.ExportPackageWriter;
+import java.nio.file.Path;
 import com.digitalmedia.model.User;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -84,12 +95,6 @@ public class Main extends Application {
     private final String ACCENT = "#8B75E8";
     private final String TEXT = "#F1F0F7";
     private final String MUTED = "#9295A6";
-    private Label pendingCount;
-    private Label approvedCount;
-    private Label changesCount;
-    private final List<VBox> reviewsListCards = new ArrayList<>();
-    private final List<UserItem> userList = new ArrayList<>();
-    private final List<ExportJobItem> exportJobs = new ArrayList<>();
     private final DigitalMediaStudio studio = new DigitalMediaStudio();
     private Editor activeEditor;
     private ImageView editorPreview;
@@ -123,8 +128,8 @@ public class Main extends Application {
     private CompositionManager compositionManager;
     private com.digitalmedia.composition.Scene editorScene;
 
-    private final Map<String, Layer> timelineLayers = new LinkedHashMap<>();
-    private final Map<Clip, Layer> timelineClipLayers = new LinkedHashMap<>();
+    private Map<String, Layer> timelineLayers = new LinkedHashMap<>();
+    private Map<Clip, Layer> timelineClipLayers = new LinkedHashMap<>();
 
     private VBox timelineContainer;
     private HBox timelineTransport;
@@ -161,6 +166,9 @@ public class Main extends Application {
 
         root.setCenter(mainArea);
 
+        seedDemoAccounts();
+        setupExportObservers();
+        refreshUserSelector();
         showDashboard();
 
         Scene scene = new Scene(root, 1280, 800);
@@ -181,7 +189,6 @@ public class Main extends Application {
         stage.show();
     }
 
-    private final List<ProjectItem> projectList = new ArrayList<>();
     private final List<AssetItem> assetList = new ArrayList<>();
 
     private static class AssetItem {
@@ -190,72 +197,23 @@ public class Main extends Application {
         String size;
         String path;
 
+        Asset asset;
+
         AssetItem(String name, String type, String size, String path) {
             this.name = name;
             this.type = type;
             this.size = size;
             this.path = path;
         }
-    }
 
-    private static class UserItem {
-        String name;
-        String email;
-        String role;
-
-        UserItem(String name, String email, String role) {
-            this.name = name;
-            this.email = email;
-            this.role = role;
+        AssetItem(String name, String type, String size, String path, Asset asset) {
+            this(name, type, size, path);
+            this.asset = asset;
         }
     }
 
-    private static class ProjectItem {
-        String id;
-        String name;
-        String description;
-        String type;
-        String status;
-        String owner;
-        String color;
-        List<String> collaborators = new ArrayList<>();
-        Map<String, String> collaboratorRoles = new HashMap<>();
-        List<AssetItem> assets = new ArrayList<>();
 
-        ProjectItem(String name, String description, String type,
-                    String status, String owner, String color) {
-            this(null, name, description, type, status, owner, color);
-        }
 
-        ProjectItem(String id, String name, String description, String type,
-                    String status, String owner, String color) {
-            this.id = id;
-            this.name = name;
-            this.description = description;
-            this.type = type;
-            this.status = status;
-            this.owner = owner;
-            this.color = color;
-        }
-    }
-
-    private static class ExportJobItem {
-        String projectName;
-        String preset;
-        String status;
-        int progress;
-        String outputSummary;
-        String errorMessage;
-
-        ExportJobItem(String projectName, String preset) {
-            this.projectName = projectName;
-            this.preset = preset;
-            this.status = "Queued";
-            this.progress = 0;
-            this.outputSummary = "";
-            this.errorMessage = "";
-        }
-    }
 
     private VBox createSidebar() {
 
@@ -369,107 +327,7 @@ public class Main extends Application {
                 "-fx-font-weight: bold;";
     }
 
-    private HBox createTopBar() {
 
-        HBox bar = new HBox();
-        bar.setAlignment(Pos.CENTER_RIGHT);
-        bar.setSpacing(18);
-        bar.setPadding(new Insets(18, 30, 18, 30));
-        bar.setStyle(
-                "-fx-background-color: " + PANEL + ";" +
-                        "-fx-border-color: transparent transparent #292D3A transparent;"
-        );
-
-        Label notification = new Label("♧");
-        notification.setStyle(
-                "-fx-text-fill: #B8BAC9; -fx-font-size: 20px;"
-        );
-
-        Label profile = new Label("  C  Creator");
-        profile.setPadding(new Insets(9, 15, 9, 15));
-        profile.setStyle(
-                "-fx-background-color: #302A48;" +
-                        "-fx-text-fill: white;" +
-                        "-fx-background-radius: 20;" +
-                        "-fx-font-size: 12px;"
-        );
-
-        bar.getChildren().addAll(notification, profile);
-
-        return bar;
-    }
-
-    private void showDashboard() {
-
-        content.getChildren().clear();
-
-        Label heading = new Label("Welcome back, Creator.");
-        heading.setStyle(
-                "-fx-text-fill: " + TEXT + ";" +
-                        "-fx-font-size: 27px;" +
-                        "-fx-font-weight: bold;"
-        );
-
-        Label subtitle = new Label(
-                "Manage your creative projects from one workspace."
-        );
-        subtitle.setStyle(
-                "-fx-text-fill: " + MUTED + ";" +
-                        "-fx-font-size: 13px;"
-        );
-
-        VBox headingBox = new VBox(8, heading, subtitle);
-
-        HBox stats = new HBox(16);
-        stats.getChildren().addAll(
-                createStat("TOTAL PROJECTS", "08", "All your projects"),
-                createStat("IN PROGRESS", "03", "Currently active"),
-                createStat("PENDING REVIEW", "02", "Awaiting approval"),
-                createStat("COMPLETED", "03", "Successfully finished")
-        );
-
-        Label recentTitle = new Label("Recent Projects");
-        recentTitle.setStyle(
-                "-fx-text-fill: " + TEXT + ";" +
-                        "-fx-font-size: 19px;" +
-                        "-fx-font-weight: bold;"
-        );
-
-        HBox projects = new HBox(16);
-        projects.getChildren().addAll(
-                createProjectCard("Travel Memories", "VIDEO PROJECT",
-                        "Edited 2 hours ago", ACCENT),
-                createProjectCard("Brand Identity", "IMAGE PROJECT",
-                        "Edited yesterday", "#397D85"),
-                createProjectCard("Podcast Episode", "AUDIO PROJECT",
-                        "Edited 2 days ago", "#B57C54")
-        );
-
-        Label actionsTitle = new Label("Quick Actions");
-        actionsTitle.setStyle(
-                "-fx-text-fill: " + TEXT + ";" +
-                        "-fx-font-size: 19px;" +
-                        "-fx-font-weight: bold;"
-        );
-
-        HBox actions = new HBox(12);
-
-        Button newProject = actionButton("+  New Project");
-        Button importMedia = actionButton("↑  Import Media");
-
-        newProject.setOnAction(e ->
-                showPlaceholder("Create New Project"));
-
-        importMedia.setOnAction(e ->
-                showPlaceholder("Import Media"));
-
-        actions.getChildren().addAll(newProject, importMedia);
-
-        content.getChildren().addAll(
-                headingBox, stats, recentTitle, projects,
-                actionsTitle, actions
-        );
-    }
 
     private VBox createStat(
             String title, String value, String description) {
@@ -574,1365 +432,30 @@ public class Main extends Application {
         return button;
     }
 
-    private void initializeSampleProjects() {
 
-        if (projectList.isEmpty()) {
 
-            projectList.add(new ProjectItem(
-                    "Travel Memories",
-                    "A cinematic collection of travel moments.",
-                    "VIDEO",
-                    "In Progress",
-                    "Creator",
-                    ACCENT
-            ));
 
-            projectList.add(new ProjectItem(
-                    "Brand Identity",
-                    "Visual identity and branding assets.",
-                    "IMAGE",
-                    "Completed",
-                    "Creator",
-                    "#397D85"
-            ));
 
-            projectList.add(new ProjectItem(
-                    "Podcast Episode",
-                    "Audio editing and podcast production.",
-                    "AUDIO",
-                    "In Review",
-                    "Creator",
-                    "#B57C54"
-            ));
 
-            projectList.add(new ProjectItem(
-                    "Product Campaign",
-                    "Promotional content for a new product.",
-                    "VIDEO",
-                    "In Progress",
-                    "Creator",
-                    "#6476B8"
-            ));
 
-            projectList.add(new ProjectItem(
-                    "Social Media Kit",
-                    "A collection of social media designs.",
-                    "IMAGE",
-                    "Completed",
-                    "Creator",
-                    "#A66C9B"
-            ));
-        }
-    }
 
 
-    private void showProjects() {
 
-        content.getChildren().clear();
 
-        // Scrollable page container
-        VBox pageContent = new VBox(25);
-        pageContent.setPadding(new Insets(30));
 
-        // Load projects from the backend
-        projectList.clear();
 
-        for (var project : studio.getAllProjects()) {
 
-            projectList.add(new ProjectItem(
-                    project.getId(),
-                    project.getName(),
-                    project.getDescription(),
-                    "VIDEO",
-                    "In Progress",
-                    project.getOwner().getName(),
-                    ACCENT
-            ));
-        }
 
-        // Page heading
-        Label title = new Label("My Projects");
-        title.setStyle(
-                "-fx-text-fill: " + TEXT + ";" +
-                        "-fx-font-size: 27px;" +
-                        "-fx-font-weight: bold;"
-        );
 
-        Label subtitle = new Label(
-                "Create, organize and manage your creative work."
-        );
-        subtitle.setStyle(
-                "-fx-text-fill: " + MUTED + ";" +
-                        "-fx-font-size: 13px;"
-        );
 
-        VBox heading = new VBox(8, title, subtitle);
 
-        // New project button
-        Button newProject = actionButton("+  New Project");
-        newProject.setOnAction(e -> showNewProjectDialog());
 
-        HBox headingRow = new HBox(20, heading, new Region(), newProject);
-        headingRow.setAlignment(Pos.CENTER_LEFT);
-        HBox.setHgrow(headingRow.getChildren().get(1), Priority.ALWAYS);
 
-        // Search field
-        TextField searchField = new TextField();
-        searchField.setPromptText("Search projects...");
-        searchField.setPrefWidth(300);
-        searchField.setStyle(
-                "-fx-background-color: " + PANEL + ";" +
-                        "-fx-text-fill: " + TEXT + ";" +
-                        "-fx-prompt-text-fill: " + MUTED + ";" +
-                        "-fx-background-radius: 8;" +
-                        "-fx-border-color: #292D3A;" +
-                        "-fx-border-radius: 8;" +
-                        "-fx-padding: 11;"
-        );
 
-        // Status filter
-        ComboBox<String> statusFilter = new ComboBox<>();
-        statusFilter.getItems().addAll(
-                "All Statuses",
-                "In Progress",
-                "In Review",
-                "Completed"
-        );
-        statusFilter.setValue("All Statuses");
-        statusFilter.setPrefWidth(170);
 
-        HBox filters = new HBox(12, searchField, statusFilter);
-        filters.setAlignment(Pos.CENTER_LEFT);
 
-        // Project grid
-        GridPane projectGrid = new GridPane();
-        projectGrid.setHgap(18);
-        projectGrid.setVgap(18);
 
-        Label countLabel = new Label();
-        countLabel.setStyle(
-                "-fx-text-fill: " + MUTED + ";" +
-                        "-fx-font-size: 12px;"
-        );
 
-        // Refresh the grid whenever a filter changes
-        Runnable refreshProjects = () -> {
-
-            projectGrid.getChildren().clear();
-
-            String search = searchField.getText() == null
-                    ? "" : searchField.getText().toLowerCase();
-
-            String selectedStatus = statusFilter.getValue();
-
-            int column = 0;
-            int row = 0;
-            int visibleCount = 0;
-
-            for (ProjectItem project : projectList) {
-
-                boolean matchesSearch =
-                        project.name.toLowerCase().contains(search) ||
-                                project.description.toLowerCase().contains(search);
-
-                boolean matchesStatus =
-                        selectedStatus.equals("All Statuses") ||
-                                project.status.equals(selectedStatus);
-
-                if (matchesSearch && matchesStatus) {
-
-                    VBox card = createProjectPageCard(project);
-
-                    projectGrid.add(card, column, row);
-
-                    column++;
-
-                    if (column == 3) {
-                        column = 0;
-                        row++;
-                    }
-
-                    visibleCount++;
-                }
-            }
-
-            countLabel.setText(
-                    visibleCount + " projects found"
-            );
-
-            if (visibleCount == 0) {
-                Label empty = new Label("No projects match your search.");
-                empty.setStyle(
-                        "-fx-text-fill: " + MUTED + ";" +
-                                "-fx-font-size: 14px;"
-                );
-                projectGrid.add(empty, 0, 0);
-            }
-        };
-
-        // Search listener
-        searchField.textProperty().addListener(
-                (observable, oldValue, newValue) -> refreshProjects.run()
-        );
-
-        // Status filter listener
-        statusFilter.setOnAction(e -> refreshProjects.run());
-
-        // Initial grid
-        refreshProjects.run();
-
-        // Add all page elements to the scrollable container
-        pageContent.getChildren().addAll(
-                headingRow,
-                filters,
-                countLabel,
-                projectGrid
-        );
-
-        // Create scroll pane
-        ScrollPane scrollPane = new ScrollPane(pageContent);
-
-        var css = getClass().getResource("/css/studio-theme.css");
-
-        if (css != null) {
-            scrollPane.getStylesheets().add(css.toExternalForm());
-        } else {
-            System.out.println("CSS file not found!");
-        }
-
-        pageContent.setStyle(
-                "-fx-background-color: #10121A;"
-        );
-
-        scrollPane.setStyle(
-                "-fx-background: #10121A;" +
-                        "-fx-background-color: #10121A;"
-        );
-
-        scrollPane.setFitToWidth(true);
-        scrollPane.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
-        scrollPane.setVbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED);
-
-        // Add scroll pane to the main content
-        content.getChildren().add(scrollPane);
-        VBox.setVgrow(scrollPane, Priority.ALWAYS);
-    }
-
-
-
-    private void showReviews() {
-
-        content.getChildren().clear();
-
-        Label title = new Label("Reviews");
-        title.setStyle(
-                "-fx-text-fill: " + TEXT + ";" +
-                        "-fx-font-size: 27px;" +
-                        "-fx-font-weight: bold;"
-        );
-
-        Label subtitle = new Label(
-                "Review feedback and track the approval status of your projects."
-        );
-        subtitle.setStyle("-fx-text-fill: " + MUTED + ";");
-
-        HBox stats = new HBox(16);
-
-        VBox pendingStat = createStat(
-                "PENDING REVIEWS", "00", "Awaiting feedback"
-        );
-        VBox approvedStat = createStat(
-                "APPROVED", "00", "Successfully approved"
-        );
-        VBox changesStat = createStat(
-                "NEEDS CHANGES", "00", "Requires attention"
-        );
-
-        pendingCount = (Label) pendingStat.getChildren().get(1);
-        approvedCount = (Label) approvedStat.getChildren().get(1);
-        changesCount = (Label) changesStat.getChildren().get(1);
-
-        stats.getChildren().addAll(
-                pendingStat, approvedStat, changesStat
-        );
-
-        Label sectionTitle = new Label("Project Reviews");
-        sectionTitle.setStyle(
-                "-fx-text-fill: " + TEXT + ";" +
-                        "-fx-font-size: 19px;" +
-                        "-fx-font-weight: bold;"
-        );
-
-        VBox reviewsList = new VBox(15);
-        reviewsListCards.clear();
-
-        for (var project : studio.getAllProjects()) {
-
-            String status = "Not Submitted";
-            String feedback = "This project has not been submitted for review.";
-
-            try {
-                var workflow = studio.getReviewWorkflow(project.getId());
-                status = workflow.getState().name();
-
-                if (!workflow.getComments().isEmpty()) {
-                    feedback = String.join("\n", workflow.getComments());
-                }
-
-            } catch (IllegalArgumentException ignored) {
-                // No review workflow exists yet.
-            }
-
-            VBox card = new VBox(12);
-            card.setPadding(new Insets(20));
-            card.setStyle(cardStyle());
-
-            Label name = new Label(project.getName());
-            name.setStyle(
-                    "-fx-text-fill: " + TEXT + ";" +
-                            "-fx-font-size: 16px;" +
-                            "-fx-font-weight: bold;"
-            );
-
-            Label owner = new Label(
-                    "Created by: " + project.getOwner().getName()
-            );
-            owner.setStyle("-fx-text-fill: " + MUTED + ";");
-
-            Label statusLabel = new Label(status);
-            statusLabel.setPadding(new Insets(6, 10, 6, 10));
-            statusLabel.setStyle(getReviewStatusStyle(status));
-
-            Label feedbackLabel = new Label(feedback);
-            feedbackLabel.setWrapText(true);
-            feedbackLabel.setStyle("-fx-text-fill: " + MUTED + ";");
-
-            Button submitButton = actionButton("Submit for Review");
-            Button approveButton = actionButton("Approve");
-            Button rejectButton = createEditorToolButton("Request Changes");
-            Button publishButton = actionButton("Publish");
-
-            HBox actions = new HBox(10);
-
-            List<User> users = studio.getAllUsers();
-
-            User creator = project.getOwner();
-
-            User reviewer = users.stream()
-                    .filter(u -> u.getRole() == Role.REVIEWER)
-                    .findFirst()
-                    .orElse(null);
-
-            User publisher = users.stream()
-                    .filter(u -> u.getRole() == Role.PUBLISHER)
-                    .findFirst()
-                    .orElse(null);
-
-            submitButton.setOnAction(e -> {
-                try {
-                    studio.createReviewWorkflow(
-                            project.getId(), creator.getId()
-                    );
-
-                    studio.submitForReview(
-                            project.getId(), creator.getId()
-                    );
-
-                    showReviews();
-
-                } catch (RuntimeException ex) {
-                    showAlert("Unable to Submit Project", ex.getMessage());
-                }
-            });
-
-            approveButton.setOnAction(e -> {
-                if (reviewer == null) {
-                    showAlert(
-                            "No Reviewer Account",
-                            "Register a user with the Reviewer role first."
-                    );
-                    return;
-                }
-
-                try {
-                    studio.approveProject(
-                            project.getId(),
-                            reviewer.getId(),
-                            "Approved successfully."
-                    );
-
-                    showReviews();
-
-                } catch (RuntimeException ex) {
-                    showAlert("Unable to Approve Project", ex.getMessage());
-                }
-            });
-
-            rejectButton.setOnAction(e -> {
-                if (reviewer == null) {
-                    showAlert(
-                            "No Reviewer Account",
-                            "Register a user with the Reviewer role first."
-                    );
-                    return;
-                }
-
-                TextInputDialog dialog = new TextInputDialog();
-                dialog.setTitle("Request Changes");
-                dialog.setHeaderText("Feedback for " + project.getName());
-                dialog.setContentText("Enter the required changes:");
-
-                dialog.showAndWait().ifPresent(comment -> {
-                    if (comment.isBlank()) {
-                        showAlert(
-                                "Missing Feedback",
-                                "Please enter feedback before requesting changes."
-                        );
-                        return;
-                    }
-
-                    try {
-                        studio.rejectProject(
-                                project.getId(),
-                                reviewer.getId(),
-                                comment
-                        );
-
-                        showReviews();
-
-                    } catch (RuntimeException ex) {
-                        showAlert("Unable to Request Changes", ex.getMessage());
-                    }
-                });
-            });
-
-            publishButton.setOnAction(e -> {
-                if (publisher == null) {
-                    showAlert(
-                            "No Publisher Account",
-                            "Register a user with the Publisher role first."
-                    );
-                    return;
-                }
-
-                try {
-                    studio.publishProject(
-                            project.getId(), publisher.getId()
-                    );
-
-                    showReviews();
-
-                } catch (RuntimeException ex) {
-                    showAlert("Unable to Publish Project", ex.getMessage());
-                }
-            });
-
-            if (status.equals("Not Submitted") || status.equals("REJECTED")) {
-                actions.getChildren().add(submitButton);
-            } else if (status.equals("PENDING_REVIEW")) {
-                actions.getChildren().addAll(approveButton, rejectButton);
-            } else if (status.equals("APPROVED")) {
-                actions.getChildren().add(publishButton);
-            }
-
-            card.getChildren().addAll(
-                    name, owner, statusLabel, feedbackLabel, actions
-            );
-
-            reviewsList.getChildren().add(card);
-            reviewsListCards.add(card);
-        }
-
-        if (reviewsList.getChildren().isEmpty()) {
-            Label empty = new Label("No projects have been created yet.");
-            empty.setStyle("-fx-text-fill: " + MUTED + ";");
-            reviewsList.getChildren().add(empty);
-        }
-
-        updateReviewStats();
-
-        content.getChildren().addAll(
-                new VBox(8, title, subtitle),
-                stats,
-                sectionTitle,
-                reviewsList
-        );
-    }
-
-
-
-
-    private void updateReviewStats() {
-
-        int pending = 0;
-        int approved = 0;
-        int changes = 0;
-
-        for (VBox card : reviewsListCards) {
-
-            Label status = (Label) card.getChildren().get(2);
-
-            switch (status.getText()) {
-                case "PENDING_REVIEW":
-                    pending++;
-                    break;
-
-                case "APPROVED":
-                    approved++;
-                    break;
-
-                case "REJECTED":
-                    changes++;
-                    break;
-            }
-        }
-
-        pendingCount.setText(String.format("%02d", pending));
-        approvedCount.setText(String.format("%02d", approved));
-        changesCount.setText(String.format("%02d", changes));
-    }
-
-
-
-    private VBox createReviewCard(
-            String projectName,
-            String projectType,
-            String status,
-            String feedback) {
-
-        VBox card = new VBox(12);
-        card.setPadding(new Insets(20));
-        card.setStyle(cardStyle());
-
-        Label name = new Label(projectName);
-        name.setStyle(
-                "-fx-text-fill: " + TEXT + ";" +
-                        "-fx-font-size: 16px;" +
-                        "-fx-font-weight: bold;"
-        );
-
-        Label type = new Label(projectType.toUpperCase());
-        type.setStyle(sectionStyle());
-
-        Label statusLabel = new Label(status);
-        statusLabel.setPadding(new Insets(6, 10, 6, 10));
-
-        statusLabel.setStyle(getReviewStatusStyle(status));
-
-        Label feedbackLabel = new Label(feedback);
-        feedbackLabel.setStyle(
-                "-fx-text-fill: " + MUTED + ";" +
-                        "-fx-font-size: 12px;"
-        );
-
-        // View Details button
-        Button detailsButton = createEditorToolButton("View Details");
-
-        // Review action buttons
-        Button approveButton = actionButton("Approve");
-        Button changesButton = createEditorToolButton("Request Changes");
-
-        HBox reviewActions = new HBox(10);
-        reviewActions.getChildren().addAll(
-                approveButton,
-                changesButton
-        );
-
-        // Approve action
-        approveButton.setOnAction(e -> {
-
-            statusLabel.setText("Approved");
-
-            statusLabel.setStyle(getReviewStatusStyle("Approved"));
-
-            feedbackLabel.setText("Approved successfully.");
-
-            updateReviewStats();
-        });
-
-        // Request Changes action
-        changesButton.setOnAction(e -> {
-
-            TextInputDialog dialog = new TextInputDialog();
-
-            dialog.setTitle("Request Changes");
-            dialog.setHeaderText("Request changes for " + projectName);
-            dialog.setContentText("Enter your feedback:");
-
-            dialog.showAndWait().ifPresent(comment -> {
-
-                if (!comment.trim().isEmpty()) {
-
-                    statusLabel.setText("Needs Changes");
-
-                    statusLabel.setStyle(getReviewStatusStyle("Needs Changes"));
-
-                    feedbackLabel.setText(comment);
-
-                    updateReviewStats();
-                }
-            });
-        });
-
-        // View Details action
-        detailsButton.setOnAction(e -> {
-
-            Alert alert = new Alert(Alert.AlertType.INFORMATION);
-
-            alert.setTitle("Review Details");
-            alert.setHeaderText(projectName);
-
-            Label details = new Label(
-                    "Project Type: " + projectType + "\n\n" +
-                            "Review Status: " + statusLabel.getText() + "\n\n" +
-                            "Reviewer Feedback:\n" + feedbackLabel.getText()
-            );
-
-            details.setStyle(
-                    "-fx-text-fill: " + TEXT + ";" +
-                            "-fx-font-size: 13px;"
-            );
-
-            details.setWrapText(true);
-            details.setMinWidth(300);
-
-            alert.getDialogPane().setContent(details);
-            alert.getDialogPane().setStyle(
-                    "-fx-background-color: " + PANEL + ";"
-            );
-
-            alert.showAndWait();
-        });
-
-        card.getChildren().addAll(
-                name,
-                type,
-                statusLabel,
-                feedbackLabel,
-                detailsButton,
-                reviewActions
-        );
-
-        return card;
-    }
-
-    private String getReviewStatusStyle(String status) {
-
-        String backgroundColor;
-
-        switch (status) {
-
-            case "Pending Review":
-                backgroundColor = "#66501F";
-                break;
-
-            case "Approved":
-                backgroundColor = "#285C4B";
-                break;
-
-            case "Needs Changes":
-                backgroundColor = "#8B3038";
-                break;
-
-            default:
-                backgroundColor = "#444455";
-        }
-
-        return
-                "-fx-background-color: " + backgroundColor + ";" +
-                        "-fx-text-fill: white;" +
-                        "-fx-background-radius: 12;" +
-                        "-fx-font-size: 10px;" +
-                        "-fx-font-weight: bold;";
-    }
-
-
-    private VBox createProjectPageCard(ProjectItem project) {
-
-        VBox card = new VBox(12);
-        card.setPadding(new Insets(17));
-        card.setPrefWidth(275);
-        card.setMinWidth(220);
-        card.setMaxWidth(Double.MAX_VALUE);
-        card.setStyle(cardStyle());
-
-        // Preview area
-        StackPane preview = new StackPane();
-        preview.setPrefHeight(115);
-        preview.setStyle(
-                "-fx-background-color: " + project.color + ";" +
-                        "-fx-background-radius: 9;"
-        );
-
-        Label previewIcon = new Label("✦");
-        previewIcon.setStyle(
-                "-fx-text-fill: white;" +
-                        "-fx-font-size: 36px;"
-        );
-
-        preview.getChildren().add(previewIcon);
-
-        Label type = new Label(project.type + " PROJECT");
-        type.setStyle(sectionStyle());
-
-        Label name = new Label(project.name);
-        name.setStyle(
-                "-fx-text-fill: " + TEXT + ";" +
-                        "-fx-font-size: 16px;" +
-                        "-fx-font-weight: bold;"
-        );
-
-        Label description = new Label(project.description);
-        description.setWrapText(true);
-        description.setMinHeight(35);
-        description.setStyle(
-                "-fx-text-fill: " + MUTED + ";" +
-                        "-fx-font-size: 11px;"
-        );
-
-        Label status = new Label(project.status);
-        status.setPadding(new Insets(6, 10, 6, 10));
-        status.setStyle(
-                "-fx-background-color: #29243F;" +
-                        "-fx-text-fill: #C8BDFB;" +
-                        "-fx-background-radius: 12;" +
-                        "-fx-font-size: 10px;"
-        );
-
-        Label owner = new Label("Owner: " + project.owner);
-        owner.setStyle(
-                "-fx-text-fill: " + MUTED + ";" +
-                        "-fx-font-size: 11px;"
-        );
-
-        Region spacer = new Region();
-        VBox.setVgrow(spacer, Priority.ALWAYS);
-
-        card.getChildren().addAll(
-                preview,
-                type,
-                name,
-                description,
-                status,
-                spacer,
-                owner
-        );
-
-        card.setOnMouseClicked(e -> showProjectWorkspace(project));
-
-        card.setStyle(
-                cardStyle() +
-                        "-fx-cursor: hand;"
-        );
-
-        return card;
-    }
-
-
-    private void showProjectWorkspace(ProjectItem project) {
-
-        content.getChildren().clear();
-
-        // Back button
-        Button backButton = createEditorToolButton("← Back to Projects");
-        backButton.setOnAction(e -> showProjects());
-
-        // Project heading
-        Label title = new Label(project.name);
-        title.setStyle(
-                "-fx-text-fill: " + TEXT + ";" +
-                        "-fx-font-size: 27px;" +
-                        "-fx-font-weight: bold;"
-        );
-
-        Label subtitle = new Label(project.description);
-        subtitle.setStyle(
-                "-fx-text-fill: " + MUTED + ";" +
-                        "-fx-font-size: 13px;"
-        );
-
-        VBox heading = new VBox(8, title, subtitle);
-
-        // Project information
-        VBox information = new VBox(15);
-        information.setPadding(new Insets(22));
-        information.setStyle(cardStyle());
-
-        Label infoTitle = new Label("Project Information");
-        infoTitle.setStyle(
-                "-fx-text-fill: " + TEXT + ";" +
-                        "-fx-font-size: 17px;" +
-                        "-fx-font-weight: bold;"
-        );
-
-        Label type = new Label("Project Type: " + project.type);
-        Label status = new Label("Status: " + project.status);
-        Label owner = new Label("Project Owner: " + project.owner);
-
-        for (Label label : List.of(type, status, owner)) {
-            label.setStyle(
-                    "-fx-text-fill: " + MUTED + ";" +
-                            "-fx-font-size: 13px;"
-            );
-        }
-
-        information.getChildren().addAll(
-                infoTitle,
-                type,
-                status,
-                owner
-        );
-
-        // Workspace sections
-        // Collaborators section
-        Label collaboratorsTitle = new Label("Collaborators");
-        collaboratorsTitle.setStyle(
-                "-fx-text-fill: " + TEXT + ";" +
-                        "-fx-font-size: 18px;" +
-                        "-fx-font-weight: bold;"
-        );
-
-        Label collaboratorsHint = new Label(
-                "Manage project members and their permissions."
-        );
-        collaboratorsHint.setStyle("-fx-text-fill: " + MUTED + ";");
-
-        TextField collaboratorInput = new TextField();
-
-        ComboBox<String> roleSelector = new ComboBox<>();
-        roleSelector.getItems().addAll(
-                "Creator",
-                "Reviewer",
-                "Publisher"
-        );
-        roleSelector.setValue("Creator");
-        roleSelector.setStyle(
-                "-fx-background-color: #242837;" +
-                        "-fx-text-fill: " + TEXT + ";"
-        );
-
-        collaboratorInput.setPromptText("Enter collaborator name...");
-        collaboratorInput.setStyle(
-                "-fx-background-color: #242837;" +
-                        "-fx-text-fill: " + TEXT + ";" +
-                        "-fx-prompt-text-fill: " + MUTED + ";"
-        );
-
-        VBox collaboratorList = new VBox(8);
-
-        Button addCollaboratorButton = new Button("Add Collaborator");
-        addCollaboratorButton.setStyle(
-                "-fx-background-color: " + ACCENT + ";" +
-                        "-fx-text-fill: white;" +
-                        "-fx-background-radius: 8;" +
-                        "-fx-cursor: hand;"
-        );
-
-        addCollaboratorButton.setOnAction(e -> {
-
-            String name = collaboratorInput.getText().trim();
-
-            if (name.isEmpty()) {
-                showAlert("Missing Collaborator", "Enter a collaborator name.");
-                return;
-            }
-
-            // Find the collaborator in registered accounts
-            User collaboratorUser = studio.getAllUsers().stream()
-                    .filter(user -> user.getName().equalsIgnoreCase(name))
-                    .findFirst()
-                    .orElse(null);
-
-            if (collaboratorUser == null) {
-                showAlert(
-                        "User Not Found",
-                        "Register this user in Accounts before assigning them."
-                );
-                return;
-            }
-
-            // Ensure the selected role matches the registered account's role
-            Role selectedRole = Role.valueOf(
-                    roleSelector.getValue().toUpperCase()
-            );
-
-            if (collaboratorUser.getRole() != selectedRole) {
-                showAlert(
-                        "Role Mismatch",
-                        "This user's registered role is "
-                                + collaboratorUser.getRole()
-                                + ". Select that role instead."
-                );
-                return;
-            }
-
-            // Find the project owner
-            User projectOwner = studio.getAllUsers().stream()
-                    .filter(user -> user.getName().equalsIgnoreCase(project.owner))
-                    .findFirst()
-                    .orElse(null);
-
-            if (projectOwner == null) {
-                showAlert("Owner Not Found", "The project owner account could not be found.");
-                return;
-            }
-
-            try {
-                // Assign collaborator through the backend
-                studio.assignCollaborator(
-                        project.id,
-                        projectOwner.getId(),
-                        collaboratorUser.getId()
-                );
-
-                project.collaborators.add(collaboratorUser.getName());
-                project.collaboratorRoles.put(
-                        collaboratorUser.getName(),
-                        collaboratorUser.getRole().name().substring(0, 1)
-                                + collaboratorUser.getRole().name().substring(1).toLowerCase()
-                );
-
-                collaboratorInput.clear();
-                refreshCollaboratorList(project, collaboratorList);
-
-            } catch (RuntimeException ex) {
-                showAlert("Unable to Assign Collaborator", ex.getMessage());
-            }
-        });
-
-        HBox collaboratorInputRow = new HBox(
-                10, collaboratorInput, roleSelector, addCollaboratorButton
-        );
-        collaboratorInputRow.setAlignment(Pos.CENTER_LEFT);
-        HBox.setHgrow(collaboratorInput, Priority.ALWAYS);
-
-        VBox collaboratorsSection = new VBox(
-                15,
-                collaboratorsTitle,
-                collaboratorsHint,
-                collaboratorInputRow,
-                collaboratorList
-        );
-
-        collaboratorsSection.setPadding(new Insets(22));
-        collaboratorsSection.setStyle(cardStyle());
-        refreshCollaboratorList(project, collaboratorList);
-
-
-        // Project Assets section
-        Label assetsTitle = new Label("Project Assets");
-        assetsTitle.setStyle(
-                "-fx-text-fill: " + TEXT + ";" +
-                        "-fx-font-size: 18px;" +
-                        "-fx-font-weight: bold;"
-        );
-
-        Label assetsHint = new Label(
-                "View and organize the media files used in this project."
-        );
-        assetsHint.setStyle("-fx-text-fill: " + MUTED + ";");
-
-        ComboBox<AssetItem> assetSelector = new ComboBox<>();
-        assetSelector.getItems().addAll(assetList);
-        assetSelector.setPromptText("Select an asset...");
-        assetSelector.setMaxWidth(Double.MAX_VALUE);
-
-        assetSelector.setCellFactory(listView -> new ListCell<>() {
-            @Override
-            protected void updateItem(AssetItem asset, boolean empty) {
-                super.updateItem(asset, empty);
-
-                if (empty || asset == null) {
-                    setText(null);
-                } else {
-                    setText(asset.name + " (" + asset.type + ")");
-                }
-            }
-        });
-
-        assetSelector.setButtonCell(new ListCell<>() {
-            @Override
-            protected void updateItem(AssetItem asset, boolean empty) {
-                super.updateItem(asset, empty);
-
-                if (empty || asset == null) {
-                    setText("Select an asset...");
-                } else {
-                    setText(asset.name + " (" + asset.type + ")");
-                }
-            }
-        });
-
-        VBox projectAssetList = new VBox(8);
-
-        Button addAssetButton = actionButton("+ Add Asset");
-
-
-        addAssetButton.setOnAction(e -> {
-
-            AssetItem selectedAsset = assetSelector.getValue();
-
-            if (selectedAsset == null) {
-                showAlert("No Asset Selected", "Select an asset to add.");
-                return;
-            }
-
-            if (selectedAsset.path == null || selectedAsset.path.isBlank()) {
-                showAlert(
-                        "Sample Asset",
-                        "This is a sample item. Import a real media file first."
-                );
-                return;
-            }
-
-            if (project.assets.contains(selectedAsset)) {
-                showAlert(
-                        "Asset Already Added",
-                        "This asset is already assigned to the project."
-                );
-                return;
-            }
-
-            try {
-                User projectOwner = studio.getAllUsers().stream()
-                        .filter(user -> user.getName().equalsIgnoreCase(project.owner))
-                        .findFirst()
-                        .orElseThrow(() ->
-                                new IllegalStateException("Project owner account not found."));
-
-                // Import and attach the asset through the backend
-                studio.importAsset(
-                        project.id,
-                        projectOwner.getId(),
-                        selectedAsset.path
-                );
-
-                project.assets.add(selectedAsset);
-                refreshProjectAssetList(project, projectAssetList);
-                assetSelector.setValue(null);
-
-            } catch (RuntimeException ex) {
-                showAlert("Unable to Import Asset", ex.getMessage());
-            }
-        });
-
-
-        HBox assetInputRow = new HBox(10, assetSelector, addAssetButton);
-        assetInputRow.setAlignment(Pos.CENTER_LEFT);
-        HBox.setHgrow(assetSelector, Priority.ALWAYS);
-
-        VBox assetsSection = new VBox(
-                15,
-                assetsTitle,
-                assetsHint,
-                assetInputRow,
-                projectAssetList
-        );
-
-        assetsSection.setPadding(new Insets(22));
-        assetsSection.setStyle(cardStyle());
-
-        refreshProjectAssetList(project, projectAssetList);
-
-        content.getChildren().addAll(
-                backButton,
-                heading,
-                information,
-                collaboratorsSection,
-                assetsSection
-        );
-    }
-
-    private void refreshProjectAssetList(
-            ProjectItem project, VBox projectAssetList) {
-
-        projectAssetList.getChildren().clear();
-
-        if (project.assets.isEmpty()) {
-            Label emptyLabel = new Label(
-                    "No assets assigned to this project yet."
-            );
-
-            emptyLabel.setStyle(
-                    "-fx-text-fill: " + MUTED + ";" +
-                            "-fx-font-size: 12px;"
-            );
-
-            projectAssetList.getChildren().add(emptyLabel);
-            return;
-        }
-
-        for (AssetItem asset : project.assets) {
-
-            Label nameLabel = new Label(asset.name);
-            nameLabel.setStyle(
-                    "-fx-text-fill: " + TEXT + ";" +
-                            "-fx-font-size: 13px;" +
-                            "-fx-font-weight: bold;"
-            );
-
-            Label infoLabel = new Label(
-                    asset.type + "  •  " + asset.size
-            );
-            infoLabel.setStyle(
-                    "-fx-text-fill: " + MUTED + ";" +
-                            "-fx-font-size: 11px;"
-            );
-
-            VBox assetInfo = new VBox(5, nameLabel, infoLabel);
-
-            Region spacer = new Region();
-            HBox.setHgrow(spacer, Priority.ALWAYS);
-
-            Button removeButton = new Button("Remove");
-            removeButton.setStyle(
-                    "-fx-background-color: #3A2630;" +
-                            "-fx-text-fill: #E58A9A;" +
-                            "-fx-background-radius: 6;" +
-                            "-fx-cursor: hand;"
-            );
-
-            removeButton.setOnAction(e -> {
-                project.assets.remove(asset);
-                refreshProjectAssetList(project, projectAssetList);
-            });
-
-            HBox assetRow = new HBox(
-                    10, assetInfo, spacer, removeButton
-            );
-
-            assetRow.setAlignment(Pos.CENTER_LEFT);
-            assetRow.setPadding(new Insets(12));
-            assetRow.setStyle(
-                    "-fx-background-color: #242837;" +
-                            "-fx-background-radius: 8;"
-            );
-
-            projectAssetList.getChildren().add(assetRow);
-        }
-    }
-
-
-
-    private void refreshCollaboratorList(
-            ProjectItem project, VBox collaboratorList) {
-
-        collaboratorList.getChildren().clear();
-
-        try {
-            User projectOwner = studio.getAllUsers().stream()
-                    .filter(user -> user.getName().equalsIgnoreCase(project.owner))
-                    .findFirst()
-                    .orElseThrow(() ->
-                            new IllegalStateException("Project owner account not found."));
-
-            // Always reload collaborators from the backend
-            var backendProject = studio.getProject(
-                    project.id,
-                    projectOwner.getId()
-            );
-
-            project.collaborators.clear();
-            project.collaboratorRoles.clear();
-
-            for (User user : backendProject.getCollaborators()) {
-                project.collaborators.add(user.getName());
-
-                String role = user.getRole().name();
-                role = role.substring(0, 1)
-                        + role.substring(1).toLowerCase();
-
-                project.collaboratorRoles.put(user.getName(), role);
-            }
-
-            if (project.collaborators.isEmpty()) {
-                Label emptyLabel = new Label("No collaborators added yet.");
-                emptyLabel.setStyle("-fx-text-fill: " + MUTED + ";");
-                collaboratorList.getChildren().add(emptyLabel);
-                return;
-            }
-
-            for (String collaborator : project.collaborators) {
-
-                Label nameLabel = new Label(collaborator);
-                nameLabel.setStyle(
-                        "-fx-text-fill: " + TEXT + ";" +
-                                "-fx-font-size: 13px;"
-                );
-
-                Label roleLabel = new Label(
-                        project.collaboratorRoles.get(collaborator)
-                );
-                roleLabel.setStyle(
-                        "-fx-text-fill: " + MUTED + ";" +
-                                "-fx-font-size: 12px;"
-                );
-
-                Button removeButton = new Button("Remove");
-                removeButton.setStyle(
-                        "-fx-background-color: #3A2630;" +
-                                "-fx-text-fill: #E58A9A;" +
-                                "-fx-background-radius: 6;" +
-                                "-fx-cursor: hand;"
-                );
-
-                removeButton.setOnAction(e -> {
-                    try {
-                        User collaboratorUser = studio.getAllUsers().stream()
-                                .filter(user ->
-                                        user.getName().equalsIgnoreCase(collaborator))
-                                .findFirst()
-                                .orElseThrow(() ->
-                                        new IllegalStateException(
-                                                "Collaborator account not found."
-                                        ));
-
-                        studio.removeCollaborator(
-                                project.id,
-                                projectOwner.getId(),
-                                collaboratorUser.getId()
-                        );
-
-                        refreshCollaboratorList(project, collaboratorList);
-
-                    } catch (RuntimeException ex) {
-                        showAlert("Unable to Remove Collaborator", ex.getMessage());
-                    }
-                });
-
-                Region spacer = new Region();
-                HBox.setHgrow(spacer, Priority.ALWAYS);
-
-                HBox collaboratorRow = new HBox(
-                        10, nameLabel, spacer, roleLabel, removeButton
-                );
-
-                collaboratorRow.setAlignment(Pos.CENTER_LEFT);
-                collaboratorRow.setPadding(new Insets(10));
-                collaboratorRow.setStyle(
-                        "-fx-background-color: #242837;" +
-                                "-fx-background-radius: 8;"
-                );
-
-                collaboratorList.getChildren().add(collaboratorRow);
-            }
-
-        } catch (RuntimeException ex) {
-            showAlert("Unable to Load Collaborators", ex.getMessage());
-        }
-    }
-
-
-
-    private void showNewProjectDialog() {
-
-        Dialog<String> dialog = new Dialog<>();
-
-        dialog.setTitle("Create New Project");
-        dialog.setHeaderText("Start a new creative project");
-
-        ButtonType createButton = new ButtonType(
-                "Create Project",
-                ButtonBar.ButtonData.OK_DONE
-        );
-
-        dialog.getDialogPane().getButtonTypes().addAll(
-                createButton,
-                ButtonType.CANCEL
-        );
-
-        TextField nameField = new TextField();
-        nameField.setPromptText("Enter project name");
-
-        TextArea descriptionField = new TextArea();
-        descriptionField.setPromptText("Describe your project...");
-        descriptionField.setPrefRowCount(3);
-        descriptionField.setWrapText(true);
-
-        Label nameLabel = new Label("Project Name");
-        nameLabel.setStyle("-fx-text-fill: " + TEXT + ";");
-
-        Label descriptionLabel = new Label("Description");
-        descriptionLabel.setStyle("-fx-text-fill: " + TEXT + ";");
-
-        VBox form = new VBox(
-                10,
-                nameLabel,
-                nameField,
-                descriptionLabel,
-                descriptionField
-        );
-
-        form.setPadding(new Insets(15));
-        form.setStyle("-fx-background-color: " + BG + ";");
-
-        dialog.getDialogPane().setContent(form);
-        dialog.getDialogPane().setStyle(
-                "-fx-background-color: " + PANEL + ";"
-        );
-
-        dialog.setResultConverter(button -> {
-            if (button == createButton) {
-
-                String name = nameField.getText().trim();
-
-                if (name.isEmpty()) {
-                    return null;
-                }
-
-                return name + "\n" + descriptionField.getText().trim();
-            }
-
-            return null;
-        });
-
-        dialog.showAndWait().ifPresent(result -> {
-
-            String[] details = result.split("\n", 2);
-
-            String name = details[0];
-            String description = details.length > 1
-                    ? details[1] : "";
-
-            // Find a registered Creator to own the project
-            User owner = studio.getAllUsers().stream()
-                    .filter(user -> user.getRole() == Role.CREATOR)
-                    .findFirst()
-                    .orElse(null);
-
-            if (owner == null) {
-                showAlert(
-                        "No Creator Account",
-                        "Register a user with the Creator role before creating a project."
-                );
-                return;
-            }
-
-            try {
-                // Create the project through the backend
-                var createdProject = studio.createProject(
-                        owner.getId(),
-                        name,
-                        description
-                );
-
-                // Add it to the GUI list
-                projectList.add(new ProjectItem(
-                        createdProject.getName(),
-                        createdProject.getDescription(),
-                        "VIDEO",
-                        "In Progress",
-                        owner.getName(),
-                        ACCENT
-                ));
-
-                showProjects();
-
-            } catch (RuntimeException ex) {
-                showAlert("Unable to Create Project", ex.getMessage());
-            }
-        });
-    }
 
 
     private void showUserAccounts() {
@@ -2118,353 +641,8 @@ public class Main extends Application {
         alert.showAndWait();
     }
 
-    private void showExports() {
 
-        content.getChildren().clear();
 
-        Label heading = new Label("Exports");
-        heading.setStyle(
-                "-fx-text-fill: " + TEXT + ";" +
-                        "-fx-font-size: 27px;" +
-                        "-fx-font-weight: bold;"
-        );
-
-        Label subtitle = new Label(
-                "Render and manage your finished media projects."
-        );
-        subtitle.setStyle(
-                "-fx-text-fill: " + MUTED + ";" +
-                        "-fx-font-size: 13px;"
-        );
-
-        VBox headingBox = new VBox(8, heading, subtitle);
-
-        // Export configuration card
-        VBox configCard = new VBox(18);
-        configCard.setPadding(new Insets(24));
-        configCard.setStyle(cardStyle());
-
-        Label configTitle = new Label("Export Configuration");
-        configTitle.setStyle(
-                "-fx-text-fill: " + TEXT + ";" +
-                        "-fx-font-size: 18px;" +
-                        "-fx-font-weight: bold;"
-        );
-
-        // Project selector
-        Label projectLabel = new Label("Select Project");
-        projectLabel.setStyle("-fx-text-fill: " + MUTED + ";");
-
-        ComboBox<String> projectSelector = new ComboBox<>();
-
-        for (var project : studio.getAllProjects()) {
-            projectSelector.getItems().add(project.getName());
-        }
-
-        projectSelector.setPromptText("Choose a project...");
-        projectSelector.setMaxWidth(Double.MAX_VALUE);
-
-        // Preset selector
-        Label presetLabel = new Label("Export Preset");
-        presetLabel.setStyle("-fx-text-fill: " + MUTED + ";");
-
-        Label durationLabel = new Label("Project Duration (seconds)");
-        durationLabel.setStyle("-fx-text-fill: " + MUTED + ";");
-
-        TextField durationInput = new TextField();
-        durationInput.setPromptText("Enter duration in seconds");
-        durationInput.setMaxWidth(Double.MAX_VALUE);
-
-        ComboBox<String> presetSelector = new ComboBox<>();
-
-        presetSelector.getItems().addAll(
-                "Social",
-                "Web",
-                "Archive"
-        );
-
-        presetSelector.setPromptText("Choose an export preset...");
-        presetSelector.setMaxWidth(Double.MAX_VALUE);
-
-        // Preset description
-        Label presetDescription = new Label(
-                "Select a preset to see its export settings."
-        );
-
-        presetDescription.setWrapText(true);
-        presetDescription.setStyle(
-                "-fx-text-fill: " + MUTED + ";" +
-                        "-fx-font-size: 12px;"
-        );
-
-        presetSelector.setOnAction(e -> {
-
-            String selectedPreset = presetSelector.getValue();
-
-            switch (selectedPreset) {
-
-                case "Social":
-                    presetDescription.setText(
-                            "Format: MP4 | Resolution: 1080p | Compression: Enabled"
-                    );
-                    break;
-
-                case "Web":
-                    presetDescription.setText(
-                            "Format: MP4 | Optimized file size for web publishing."
-                    );
-                    break;
-
-                case "Archive":
-                    presetDescription.setText(
-                            "High-quality output with minimal compression."
-                    );
-                    break;
-            }
-        });
-
-        VBox jobsList = new VBox(12);
-
-        VBox jobsCard = new VBox(18);
-        jobsCard.setPadding(new Insets(24));
-        jobsCard.setStyle(cardStyle());
-
-        Label jobsTitle = new Label("Export Jobs");
-        jobsTitle.setStyle(
-                "-fx-text-fill: " + TEXT + ";" +
-                        "-fx-font-size: 18px;" +
-                        "-fx-font-weight: bold;"
-        );
-
-        jobsCard.getChildren().addAll(jobsTitle, jobsList);
-
-        refreshExportJobs(jobsList);
-
-        Button queueButton = actionButton("Queue Export");
-
-        queueButton.setOnAction(e -> {
-
-            String selectedProject = projectSelector.getValue();
-            String selectedPreset = presetSelector.getValue();
-            String durationText = durationInput.getText().trim();
-
-            if (selectedProject == null || selectedPreset == null || durationText.isEmpty()) {
-                showAlert(
-                        "Missing Information",
-                        "Please select a project, an export preset, and enter its duration."
-                );
-                return;
-            }
-
-            int durationSeconds;
-
-            try {
-                durationSeconds = Integer.parseInt(durationText);
-
-                if (durationSeconds <= 0) {
-                    throw new NumberFormatException();
-                }
-
-            } catch (NumberFormatException ex) {
-                showAlert(
-                        "Invalid Duration",
-                        "Please enter a positive whole number for the duration."
-                );
-                return;
-            }
-
-            var project = studio.getAllProjects().stream()
-                    .filter(p -> p.getName().equals(selectedProject))
-                    .findFirst()
-                    .orElse(null);
-
-            if (project == null) {
-                showAlert("Project Not Found", "The selected project could not be found.");
-                return;
-            }
-
-            double sourceSizeMb = project.getAssets().stream()
-                    .mapToLong(asset -> new java.io.File(asset.getFilePath()).length())
-                    .sum() / (1024.0 * 1024.0);
-
-            if (sourceSizeMb <= 0) {
-                showAlert(
-                        "No Source Files",
-                        "This project has no imported files with a measurable size."
-                );
-                return;
-            }
-
-            switch (selectedPreset) {
-                case "Social":
-                    studio.setExportStrategy(new SocialExportStrategy());
-                    break;
-
-                case "Web":
-                    studio.setExportStrategy(new WebExportStrategy());
-                    break;
-
-                case "Archive":
-                    studio.setExportStrategy(new ArchiveExportStrategy());
-                    break;
-            }
-
-            try {
-                ProjectExportInfo exportInfo = new ProjectExportInfo(
-                        project,
-                        durationSeconds,
-                        sourceSizeMb
-                );
-
-                studio.enqueueExport(project.getId(), exportInfo);
-
-                showAlert(
-                        "Export Queued",
-                        selectedProject + " was successfully added to the export queue."
-                );
-
-            } catch (RuntimeException ex) {
-                showAlert("Unable to Queue Export", ex.getMessage());
-            }
-        });
-
-        configCard.getChildren().addAll(
-                configTitle,
-                projectLabel,
-                projectSelector,
-                presetLabel,
-                presetSelector,
-                durationLabel,
-                durationInput,
-                presetDescription,
-                queueButton
-        );
-
-        content.getChildren().addAll(
-                headingBox,
-                configCard,
-                jobsCard
-        );
-    }
-
-
-    private void refreshExportJobs(VBox jobsList) {
-
-        jobsList.getChildren().clear();
-
-        List<ExportJob> jobs = studio.getExportJobs();
-
-        if (jobs.isEmpty()) {
-            Label emptyLabel = new Label("No export jobs yet.");
-            emptyLabel.setStyle("-fx-text-fill: " + MUTED + ";");
-            jobsList.getChildren().add(emptyLabel);
-            return;
-        }
-
-        for (ExportJob job : jobs) {
-
-            VBox jobCard = new VBox(10);
-            jobCard.setPadding(new Insets(15));
-            jobCard.setStyle(
-                    "-fx-background-color: #242438;" +
-                            "-fx-background-radius: 10;"
-            );
-
-            Label projectLabel = new Label(job.getProjectName());
-            projectLabel.setStyle(
-                    "-fx-text-fill: " + TEXT + ";" +
-                            "-fx-font-size: 14px;" +
-                            "-fx-font-weight: bold;"
-            );
-
-            Label detailsLabel = new Label(
-                    "Preset: " + job.getPresetName() +
-                            "     |     Status: " + job.getStatus() +
-                            "     |     Progress: " + job.getProgress() + "%"
-            );
-
-            detailsLabel.setStyle(
-                    "-fx-text-fill: " + MUTED + ";" +
-                            "-fx-font-size: 12px;"
-            );
-
-            ProgressBar progressBar =
-                    new ProgressBar(job.getProgress() / 100.0);
-
-            progressBar.setMaxWidth(Double.MAX_VALUE);
-
-            Button startButton = actionButton("Start Export");
-            startButton.setDisable(job.getStatus() != ExportStatus.QUEUED);
-
-            startButton.setOnAction(e -> {
-                try {
-                    ExportJob completedJob = studio.runNextExport();
-                    refreshExportJobs(jobsList);
-
-                    if (completedJob.getStatus() == ExportStatus.COMPLETED) {
-                        showAlert(
-                                "Export Completed",
-                                completedJob.getSummary().toString()
-                        );
-                    } else {
-                        showAlert(
-                                "Export Failed",
-                                completedJob.getErrorMessage()
-                        );
-                    }
-
-                } catch (RuntimeException ex) {
-                    showAlert("Export Error", ex.getMessage());
-                }
-            });
-
-            Button errorButton = actionButton("Simulate Error");
-            errorButton.setDisable(job.getStatus() != ExportStatus.QUEUED);
-
-            errorButton.setOnAction(e -> {
-                try {
-                    job.simulateFailureAt(40);
-                    showAlert(
-                            "Simulation Ready",
-                            "The next time this job runs, it will simulate an export failure."
-                    );
-                } catch (RuntimeException ex) {
-                    showAlert("Export Error", ex.getMessage());
-                }
-            });
-
-            HBox actionButtons = new HBox(8, startButton, errorButton);
-
-            jobCard.getChildren().addAll(
-                    projectLabel,
-                    detailsLabel,
-                    progressBar,
-                    actionButtons
-            );
-
-            if (job.getStatus() == ExportStatus.COMPLETED) {
-                Label summaryLabel = new Label(job.getSummary().toString());
-                summaryLabel.setWrapText(true);
-                summaryLabel.setStyle(
-                        "-fx-text-fill: #75C99B;" +
-                                "-fx-font-size: 12px;"
-                );
-                jobCard.getChildren().add(summaryLabel);
-            }
-
-            if (job.getStatus() == ExportStatus.FAILED) {
-                Label errorLabel = new Label(job.getErrorMessage());
-                errorLabel.setWrapText(true);
-                errorLabel.setStyle(
-                        "-fx-text-fill: #E87979;" +
-                                "-fx-font-size: 12px;"
-                );
-                jobCard.getChildren().add(errorLabel);
-            }
-
-            jobsList.getChildren().add(jobCard);
-        }
-    }
 
 
     private void showPlaceholder(String page) {
@@ -3030,7 +1208,7 @@ public class Main extends Application {
                     : "Video".equals(selectedMode) ? "VIDEO" : "AUDIO";
 
             mediaSelector.getItems().setAll(
-                    assetList.stream()
+                    editorAssetItems().stream()
                             .filter(asset -> requiredType.equalsIgnoreCase(asset.type))
                             .filter(asset -> asset.path != null && !asset.path.isBlank())
                             .filter(asset -> new File(asset.path).isFile())
@@ -3094,9 +1272,12 @@ public class Main extends Application {
             if ("Photo".equals(selectedMode)) {
                 try {
                     stopActiveMediaPlayer();
-                    activeEditor = new Editor(
+                    ProjectEditState editState = currentEditState();
+                    Editor known = editState.editors.get(selectedAsset.path);
+                    activeEditor = known != null ? known : new Editor(
                             new OriginalMedia(selectedFile.toPath(), "IMAGE")
                     );
+                    editState.editors.put(selectedAsset.path, activeEditor);
                     currentImageFile = selectedFile;
                     previewPane.getChildren().setAll(editorPreview);
                     refreshEditorPreview();
@@ -3424,26 +1605,11 @@ public class Main extends Application {
     private VBox createEditorTimelinePanel() {
 
         // Create a fresh composition for this editing session.
-        compositionManager = new CompositionManager("Media Composition");
-        editorScene = compositionManager.getRootScene();
-
-        timelineLayers.clear();
-        timelineClipLayers.clear();
-
-        // Create the tracks and their layers through CompositionManager.
-        Track videoTrack = compositionManager.addTrack(editorScene, "Video Track");
-        Track imageTrack = compositionManager.addTrack(editorScene, "Image Track");
-        Track audioTrack = compositionManager.addTrack(editorScene, "Audio Track");
-        Track textTrack = compositionManager.addTrack(editorScene, "Text Track");
-
-        timelineLayers.put("VIDEO",
-                compositionManager.addLayer(videoTrack, "Video Layer"));
-        timelineLayers.put("IMAGE",
-                compositionManager.addLayer(imageTrack, "Image Layer"));
-        timelineLayers.put("AUDIO",
-                compositionManager.addLayer(audioTrack, "Audio Layer"));
-        timelineLayers.put("TEXT",
-                compositionManager.addLayer(textTrack, "Text Layer"));
+        ProjectEditState editState = currentEditState();
+        compositionManager = editState.manager;
+        editorScene = editState.scene;
+        timelineLayers = editState.layers;
+        timelineClipLayers = editState.clipLayers;
 
         Label timelineTitle = new Label("TIMELINE & COMPOSITION");
         timelineTitle.setStyle(
@@ -3459,7 +1625,7 @@ public class Main extends Application {
 
         timelineMediaSelector = new ComboBox<>();
         timelineMediaSelector.getItems().setAll(
-                assetList.stream()
+                editorAssetItems().stream()
                         .filter(asset -> asset.path != null && !asset.path.isBlank())
                         .filter(asset -> new File(asset.path).isFile())
                         .toList()
@@ -4459,5 +2625,2207 @@ public class Main extends Application {
 
     public static void main(String[] args) {
         launch(args);
+    }
+
+    private ProjectEditState standaloneEditState;
+
+    private ProjectEditState currentEditState() {
+        Project project = findProject(editorProjectId);
+        if (project != null) return editStateFor(project);
+        if (standaloneEditState == null) {
+            standaloneEditState = new ProjectEditState("Media Composition");
+        }
+        return standaloneEditState;
+    }
+
+    private List<AssetItem> editorAssetItems() {
+        return findProject(editorProjectId) != null
+                ? projectAssetItems(editorProjectId) : assetList;
+    }
+
+    // ===================================================================
+    //  Single source of truth: DigitalMediaStudio (projects, assets,
+    //  workflows, export jobs). The GUI only keeps references to the
+    //  backend objects, never its own copies.
+    // ===================================================================
+
+    private static class ProjectEditState {
+        final CompositionManager manager;
+        final com.digitalmedia.composition.Scene scene;
+        final Map<String, Layer> layers = new LinkedHashMap<>();
+        final Map<Clip, Layer> clipLayers = new LinkedHashMap<>();
+        final Map<String, Editor> editors = new HashMap<>();
+
+        ProjectEditState(String projectName) {
+            manager = new CompositionManager(projectName);
+            scene = manager.getRootScene();
+
+            Track videoTrack = manager.addTrack(scene, "Video Track");
+            Track imageTrack = manager.addTrack(scene, "Image Track");
+            Track audioTrack = manager.addTrack(scene, "Audio Track");
+            Track textTrack = manager.addTrack(scene, "Text Track");
+
+            layers.put("VIDEO", manager.addLayer(videoTrack, "Video Layer"));
+            layers.put("IMAGE", manager.addLayer(imageTrack, "Image Layer"));
+            layers.put("AUDIO", manager.addLayer(audioTrack, "Audio Layer"));
+            layers.put("TEXT", manager.addLayer(textTrack, "Text Layer"));
+        }
+    }
+
+    private User currentUser;
+    private Runnable currentPage;
+    private ComboBox<User> userSelector;
+    private String editorProjectId;
+    private VBox exportJobsBox;
+    private VBox exportLogBox;
+
+    private final Map<String, ProjectEditState> editStates = new HashMap<>();
+    private final Map<Integer, File> savedExports = new HashMap<>();
+    private final Set<Integer> startedJobs = new HashSet<>();
+    private final Set<Integer> armedFailures = new HashSet<>();
+
+    private final ProgressObserver progressObserver = new ProgressObserver();
+    private final NotificationObserver notificationObserver = new NotificationObserver();
+    private final JobHistoryObserver historyObserver = new JobHistoryObserver();
+
+    private final ExecutorService exportExecutor =
+            Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "export-worker");
+                t.setDaemon(true);
+                return t;
+            });
+
+    private void seedDemoAccounts() {
+        if (!studio.getAllUsers().isEmpty()) return;
+        studio.registerUser("Demo Creator", "creator@studio.com", Role.CREATOR);
+        studio.registerUser("Demo Reviewer", "reviewer@studio.com", Role.REVIEWER);
+        studio.registerUser("Demo Publisher", "publisher@studio.com", Role.PUBLISHER);
+    }
+
+    private void setupExportObservers() {
+        studio.setExportStepDelayMs(200);
+        studio.addExportObserver(progressObserver);
+        studio.addExportObserver(notificationObserver);
+        studio.addExportObserver(historyObserver);
+        studio.addExportObserver(job -> Platform.runLater(() -> {
+            if (exportJobsBox != null && exportJobsBox.getScene() != null) {
+                refreshExportJobs(exportJobsBox);
+            }
+        }));
+    }
+
+    private void refreshCurrentPage() {
+        if (currentPage != null) currentPage.run();
+    }
+
+    private Project findProject(String id) {
+        if (id == null) return null;
+        return studio.getAllProjects().stream()
+                .filter(p -> p.getId().equals(id))
+                .findFirst()
+                .orElse(null);
+    }
+
+    private ReviewWorkflow workflowOf(Project project) {
+        return studio.ensureReviewWorkflow(
+                project.getId(), project.getOwner().getId());
+    }
+
+    private String statusText(Project project) {
+        return switch (workflowOf(project).getState().name()) {
+            case "DRAFT" -> "Draft";
+            case "PENDING_REVIEW" -> "Pending Review";
+            case "REJECTED" -> "Changes Requested";
+            case "APPROVED" -> "Approved";
+            case "PUBLISHED" -> "Published";
+            default -> workflowOf(project).getState().name();
+        };
+    }
+
+    private boolean isEditable(Project project) {
+        return workflowOf(project).isEditable();
+    }
+
+    private boolean canExport(Project project) {
+        return workflowOf(project).canExport();
+    }
+
+    private boolean requireUser() {
+        if (currentUser == null) {
+            showAlert("No Account",
+                    "Register an account first (Accounts page).");
+            return false;
+        }
+        return true;
+    }
+
+    private String mediaKey(Asset asset) {
+        return asset.getFileType().toUpperCase();
+    }
+
+    private List<AssetItem> projectAssetItems(String projectId) {
+        Project project = findProject(projectId);
+        List<AssetItem> items = new ArrayList<>();
+        if (project == null) return items;
+        for (Asset asset : project.getAssets()) {
+            File file = new File(asset.getFilePath());
+            items.add(new AssetItem(
+                    asset.getFileName(),
+                    mediaKey(asset),
+                    formatFileSize(file.length()),
+                    asset.getFilePath(),
+                    asset));
+        }
+        return items;
+    }
+
+    private ProjectEditState editStateFor(Project project) {
+        return editStates.computeIfAbsent(
+                project.getId(), id -> new ProjectEditState(project.getName()));
+    }
+
+    private double defaultClipDuration(Asset asset) {
+        switch (mediaKey(asset)) {
+            case "VIDEO":
+                return 10.0;
+            case "AUDIO":
+                java.util.regex.Matcher m = java.util.regex.Pattern
+                        .compile("Duration: (\\d+) seconds")
+                        .matcher(asset.extractMetadata());
+                if (m.find() && Integer.parseInt(m.group(1)) > 0) {
+                    return Integer.parseInt(m.group(1));
+                }
+                return 30.0;
+            default:
+                return 5.0;
+        }
+    }
+
+    // Duration comes from the project's timeline when it has clips,
+    // otherwise from its assets (same defaults the timeline uses).
+    private int projectDurationSeconds(Project project) {
+        ProjectEditState state = editStates.get(project.getId());
+        double seconds = 0;
+
+        if (state != null && !state.clipLayers.isEmpty()) {
+            seconds = state.clipLayers.keySet().stream()
+                    .mapToDouble(Clip::getEndTime).max().orElse(0);
+        } else {
+            for (Asset asset : project.getAssets()) {
+                seconds += defaultClipDuration(asset);
+            }
+        }
+        return (int) Math.max(1, Math.ceil(seconds));
+    }
+
+    private double projectSourceSizeMb(Project project) {
+        return project.getAssets().stream()
+                .mapToLong(a -> new File(a.getFilePath()).length())
+                .sum() / (1024.0 * 1024.0);
+    }
+
+    private void registerInLibrary(File file, String type) {
+        boolean known = assetList.stream()
+                .anyMatch(a -> file.getAbsolutePath().equals(a.path));
+        if (!known) {
+            assetList.add(new AssetItem(file.getName(), type,
+                    formatFileSize(file.length()), file.getAbsolutePath()));
+        }
+    }
+
+    private String roleName(User user) {
+        String r = user.getRole().name();
+        return r.substring(0, 1) + r.substring(1).toLowerCase();
+    }
+
+    private HBox createTopBar() {
+
+        HBox bar = new HBox();
+        bar.setAlignment(Pos.CENTER_RIGHT);
+        bar.setSpacing(18);
+        bar.setPadding(new Insets(18, 30, 18, 30));
+        bar.setStyle(
+                "-fx-background-color: " + PANEL + ";" +
+                        "-fx-border-color: transparent transparent #292D3A transparent;"
+        );
+
+        Label notification = new Label("♧");
+        notification.setStyle(
+                "-fx-text-fill: #B8BAC9; -fx-font-size: 20px;"
+        );
+
+        Label actingAs = new Label("Acting as");
+        actingAs.setStyle("-fx-text-fill: " + MUTED + "; -fx-font-size: 12px;");
+
+        userSelector = new ComboBox<>();
+        userSelector.setConverter(new javafx.util.StringConverter<>() {
+            @Override
+            public String toString(User user) {
+                return user == null ? "" : user.getName() + "  (" + roleName(user) + ")";
+            }
+
+            @Override
+            public User fromString(String value) {
+                return null;
+            }
+        });
+        refreshUserSelector();
+        userSelector.setOnAction(e -> {
+            if (userSelector.getValue() != null) {
+                currentUser = userSelector.getValue();
+                refreshCurrentPage();
+            }
+        });
+
+        bar.getChildren().addAll(notification, actingAs, userSelector);
+
+        return bar;
+    }
+
+    private void refreshUserSelector() {
+        if (userSelector == null) return;
+
+        String keepId = currentUser == null ? null : currentUser.getId();
+        List<User> users = studio.getAllUsers();
+
+        javafx.event.EventHandler<javafx.event.ActionEvent> handler =
+                userSelector.getOnAction();
+        userSelector.setOnAction(null);
+        userSelector.getItems().setAll(users);
+
+        User selected = users.stream()
+                .filter(u -> u.getId().equals(keepId))
+                .findFirst()
+                .orElse(users.stream()
+                        .filter(u -> u.getRole() == Role.CREATOR)
+                        .findFirst()
+                        .orElse(users.isEmpty() ? null : users.get(0)));
+
+        userSelector.setValue(selected);
+        currentUser = selected;
+        userSelector.setOnAction(handler);
+    }
+
+    private void showDashboard() {
+
+        currentPage = this::showDashboard;
+        content.getChildren().clear();
+
+        List<Project> projects = studio.getAllProjects();
+
+        int drafts = 0, pending = 0, ready = 0;
+        for (Project project : projects) {
+            switch (workflowOf(project).getState().name()) {
+                case "DRAFT", "REJECTED" -> drafts++;
+                case "PENDING_REVIEW" -> pending++;
+                default -> ready++;
+            }
+        }
+
+        String who = currentUser == null ? "Creator" : currentUser.getName();
+
+        Label heading = new Label("Welcome back, " + who + ".");
+        heading.setStyle(
+                "-fx-text-fill: " + TEXT + ";" +
+                        "-fx-font-size: 27px;" +
+                        "-fx-font-weight: bold;"
+        );
+
+        Label subtitle = new Label(
+                "Manage your creative projects from one workspace."
+        );
+        subtitle.setStyle(
+                "-fx-text-fill: " + MUTED + ";" +
+                        "-fx-font-size: 13px;"
+        );
+
+        VBox headingBox = new VBox(8, heading, subtitle);
+
+        HBox stats = new HBox(16);
+        stats.getChildren().addAll(
+                createStat("TOTAL PROJECTS", String.format("%02d", projects.size()), "All projects"),
+                createStat("IN PROGRESS", String.format("%02d", drafts), "Draft or changes requested"),
+                createStat("PENDING REVIEW", String.format("%02d", pending), "Awaiting approval"),
+                createStat("READY TO EXPORT", String.format("%02d", ready), "Approved or published")
+        );
+
+        Label recentTitle = new Label("Recent Projects");
+        recentTitle.setStyle(
+                "-fx-text-fill: " + TEXT + ";" +
+                        "-fx-font-size: 19px;" +
+                        "-fx-font-weight: bold;"
+        );
+
+        HBox recent = new HBox(16);
+        List<Project> latest = projects.stream()
+                .sorted(java.util.Comparator.comparing(Project::getUpdatedAt).reversed())
+                .limit(3)
+                .toList();
+
+        String[] colors = {ACCENT, "#397D85", "#B57C54"};
+        int i = 0;
+        for (Project project : latest) {
+            VBox card = createProjectCard(
+                    project.getName(),
+                    statusText(project).toUpperCase(),
+                    project.getAssets().size() + " asset(s)",
+                    colors[i++ % colors.length]);
+            card.setOnMouseClicked(e -> showProjectWorkspace(project.getId()));
+            card.setStyle(cardStyle() + "-fx-cursor: hand;");
+            recent.getChildren().add(card);
+        }
+
+        if (latest.isEmpty()) {
+            Label empty = new Label("No projects yet. Create your first project.");
+            empty.setStyle("-fx-text-fill: " + MUTED + ";");
+            recent.getChildren().add(empty);
+        }
+
+        Label actionsTitle = new Label("Quick Actions");
+        actionsTitle.setStyle(
+                "-fx-text-fill: " + TEXT + ";" +
+                        "-fx-font-size: 19px;" +
+                        "-fx-font-weight: bold;"
+        );
+
+        HBox actions = new HBox(12);
+
+        Button newProject = actionButton("+  New Project");
+        Button importMedia = actionButton("↑  Media Library");
+
+        newProject.setOnAction(e -> showNewProjectDialog());
+        importMedia.setOnAction(e -> showMediaLibrary());
+
+        actions.getChildren().addAll(newProject, importMedia);
+
+        content.getChildren().addAll(
+                headingBox, stats, recentTitle, recent,
+                actionsTitle, actions
+        );
+    }
+
+    private String projectColor(Project project) {
+        String[] palette = {ACCENT, "#397D85", "#B57C54", "#6476B8", "#A66C9B"};
+        return palette[Math.floorMod(project.getName().hashCode(), palette.length)];
+    }
+
+    private String describeAssets(Project project) {
+        int count = project.getAssets().size();
+        return count + (count == 1 ? " ASSET" : " ASSETS");
+    }
+
+    private void showProjects() {
+
+        currentPage = this::showProjects;
+        content.getChildren().clear();
+
+        VBox pageContent = new VBox(25);
+        pageContent.setPadding(new Insets(30));
+
+        Label title = new Label("My Projects");
+        title.setStyle(
+                "-fx-text-fill: " + TEXT + ";" +
+                        "-fx-font-size: 27px;" +
+                        "-fx-font-weight: bold;"
+        );
+
+        Label subtitle = new Label(
+                "Create, organize and manage your creative work."
+        );
+        subtitle.setStyle(
+                "-fx-text-fill: " + MUTED + ";" +
+                        "-fx-font-size: 13px;"
+        );
+
+        VBox heading = new VBox(8, title, subtitle);
+
+        Button newProject = actionButton("+  New Project");
+        newProject.setOnAction(e -> showNewProjectDialog());
+
+        HBox headingRow = new HBox(20, heading, new Region(), newProject);
+        headingRow.setAlignment(Pos.CENTER_LEFT);
+        HBox.setHgrow(headingRow.getChildren().get(1), Priority.ALWAYS);
+
+        TextField searchField = new TextField();
+        searchField.setPromptText("Search projects...");
+        searchField.setPrefWidth(300);
+        searchField.setStyle(
+                "-fx-background-color: " + PANEL + ";" +
+                        "-fx-text-fill: " + TEXT + ";" +
+                        "-fx-prompt-text-fill: " + MUTED + ";" +
+                        "-fx-background-radius: 8;" +
+                        "-fx-border-color: #292D3A;" +
+                        "-fx-border-radius: 8;" +
+                        "-fx-padding: 11;"
+        );
+
+        ComboBox<String> statusFilter = new ComboBox<>();
+        statusFilter.getItems().addAll(
+                "All Statuses",
+                "Draft",
+                "Pending Review",
+                "Changes Requested",
+                "Approved",
+                "Published"
+        );
+        statusFilter.setValue("All Statuses");
+        statusFilter.setPrefWidth(170);
+
+        HBox filters = new HBox(12, searchField, statusFilter);
+        filters.setAlignment(Pos.CENTER_LEFT);
+
+        GridPane projectGrid = new GridPane();
+        projectGrid.setHgap(18);
+        projectGrid.setVgap(18);
+
+        Label countLabel = new Label();
+        countLabel.setStyle(
+                "-fx-text-fill: " + MUTED + ";" +
+                        "-fx-font-size: 12px;"
+        );
+
+        Runnable refreshProjects = () -> {
+
+            projectGrid.getChildren().clear();
+
+            String search = searchField.getText() == null
+                    ? "" : searchField.getText().toLowerCase();
+
+            String selectedStatus = statusFilter.getValue();
+
+            int column = 0;
+            int row = 0;
+            int visibleCount = 0;
+
+            List<Project> all = studio.getAllProjects();
+
+            for (Project project : all) {
+
+                String description = project.getDescription() == null
+                        ? "" : project.getDescription();
+
+                boolean matchesSearch =
+                        project.getName().toLowerCase().contains(search) ||
+                                description.toLowerCase().contains(search);
+
+                boolean matchesStatus =
+                        selectedStatus.equals("All Statuses") ||
+                                statusText(project).equals(selectedStatus);
+
+                if (matchesSearch && matchesStatus) {
+
+                    projectGrid.add(createProjectPageCard(project), column, row);
+
+                    column++;
+
+                    if (column == 3) {
+                        column = 0;
+                        row++;
+                    }
+
+                    visibleCount++;
+                }
+            }
+
+            countLabel.setText(visibleCount + " projects found");
+
+            if (visibleCount == 0) {
+                Label empty = new Label(all.isEmpty()
+                        ? "No projects yet. Click + New Project to create one."
+                        : "No projects match your search.");
+                empty.setStyle(
+                        "-fx-text-fill: " + MUTED + ";" +
+                                "-fx-font-size: 14px;"
+                );
+                projectGrid.add(empty, 0, 0);
+            }
+        };
+
+        searchField.textProperty().addListener(
+                (observable, oldValue, newValue) -> refreshProjects.run()
+        );
+
+        statusFilter.setOnAction(e -> refreshProjects.run());
+
+        refreshProjects.run();
+
+        pageContent.getChildren().addAll(
+                headingRow,
+                filters,
+                countLabel,
+                projectGrid
+        );
+
+        ScrollPane scrollPane = new ScrollPane(pageContent);
+
+        var css = getClass().getResource("/css/studio-theme.css");
+
+        if (css != null) {
+            scrollPane.getStylesheets().add(css.toExternalForm());
+        }
+
+        pageContent.setStyle(
+                "-fx-background-color: #10121A;"
+        );
+
+        scrollPane.setStyle(
+                "-fx-background: #10121A;" +
+                        "-fx-background-color: #10121A;"
+        );
+
+        scrollPane.setFitToWidth(true);
+        scrollPane.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        scrollPane.setVbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED);
+
+        content.getChildren().add(scrollPane);
+        VBox.setVgrow(scrollPane, Priority.ALWAYS);
+    }
+
+    private VBox createProjectPageCard(Project project) {
+
+        VBox card = new VBox(12);
+        card.setPadding(new Insets(17));
+        card.setPrefWidth(275);
+        card.setMinWidth(220);
+        card.setMaxWidth(Double.MAX_VALUE);
+
+        StackPane preview = new StackPane();
+        preview.setPrefHeight(115);
+        preview.setStyle(
+                "-fx-background-color: " + projectColor(project) + ";" +
+                        "-fx-background-radius: 9;"
+        );
+
+        Label previewIcon = new Label("✦");
+        previewIcon.setStyle(
+                "-fx-text-fill: white;" +
+                        "-fx-font-size: 36px;"
+        );
+
+        preview.getChildren().add(previewIcon);
+
+        Label type = new Label(describeAssets(project));
+        type.setStyle(sectionStyle());
+
+        Label name = new Label(project.getName());
+        name.setStyle(
+                "-fx-text-fill: " + TEXT + ";" +
+                        "-fx-font-size: 16px;" +
+                        "-fx-font-weight: bold;"
+        );
+
+        Label description = new Label(
+                project.getDescription() == null ? "" : project.getDescription());
+        description.setWrapText(true);
+        description.setMinHeight(35);
+        description.setStyle(
+                "-fx-text-fill: " + MUTED + ";" +
+                        "-fx-font-size: 11px;"
+        );
+
+        Label status = new Label(statusText(project));
+        status.setPadding(new Insets(6, 10, 6, 10));
+        status.setStyle(getReviewStatusStyle(statusText(project)));
+
+        Label owner = new Label("Owner: " + project.getOwner().getName());
+        owner.setStyle(
+                "-fx-text-fill: " + MUTED + ";" +
+                        "-fx-font-size: 11px;"
+        );
+
+        Region spacer = new Region();
+        VBox.setVgrow(spacer, Priority.ALWAYS);
+
+        card.getChildren().addAll(
+                preview, type, name, description, status, spacer, owner
+        );
+
+        card.setOnMouseClicked(e -> showProjectWorkspace(project.getId()));
+        card.setStyle(cardStyle() + "-fx-cursor: hand;");
+
+        return card;
+    }
+
+    private void showProjectDialog(
+            String title, String header, String initialName,
+            String initialDescription, String okText,
+            String excludeProjectId,
+            java.util.function.BiConsumer<String, String> onOk) {
+
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle(title);
+        dialog.setHeaderText(header);
+
+        ButtonType okType = new ButtonType(okText, ButtonBar.ButtonData.OK_DONE);
+        dialog.getDialogPane().getButtonTypes().addAll(okType, ButtonType.CANCEL);
+
+        TextField nameField = new TextField(initialName);
+        nameField.setPromptText("Enter project name");
+
+        TextArea descriptionField = new TextArea(initialDescription);
+        descriptionField.setPromptText("Describe your project...");
+        descriptionField.setPrefRowCount(3);
+        descriptionField.setWrapText(true);
+
+        Label nameLabel = new Label("Project Name");
+        nameLabel.setStyle("-fx-text-fill: " + TEXT + ";");
+
+        Label descriptionLabel = new Label("Description");
+        descriptionLabel.setStyle("-fx-text-fill: " + TEXT + ";");
+
+        Label errorLabel = new Label();
+        errorLabel.setWrapText(true);
+        errorLabel.setStyle("-fx-text-fill: #E87979;");
+
+        VBox form = new VBox(
+                10, nameLabel, nameField,
+                descriptionLabel, descriptionField, errorLabel
+        );
+        form.setPadding(new Insets(15));
+        form.setStyle("-fx-background-color: " + BG + ";");
+
+        dialog.getDialogPane().setContent(form);
+        dialog.getDialogPane().setStyle("-fx-background-color: " + PANEL + ";");
+
+        Button okButton = (Button) dialog.getDialogPane().lookupButton(okType);
+        okButton.addEventFilter(javafx.event.ActionEvent.ACTION, event -> {
+
+            String name = nameField.getText().trim();
+            String description = descriptionField.getText().trim();
+
+            String problem = null;
+
+            if (name.length() < 2) {
+                problem = "Project name must be at least 2 characters.";
+            } else if (name.length() > 60) {
+                problem = "Project name must be 60 characters or fewer.";
+            } else if (description.length() > 300) {
+                problem = "Description must be 300 characters or fewer.";
+            } else if (studio.getAllProjects().stream().anyMatch(p ->
+                    !p.getId().equals(excludeProjectId)
+                            && p.getName().equalsIgnoreCase(name))) {
+                problem = "A project with this name already exists.";
+            }
+
+            if (problem != null) {
+                errorLabel.setText(problem);
+                event.consume();
+            }
+        });
+
+        dialog.showAndWait().ifPresent(result -> {
+            if (result == okType) {
+                onOk.accept(nameField.getText().trim(),
+                        descriptionField.getText().trim());
+            }
+        });
+    }
+
+    private void showNewProjectDialog() {
+
+        if (!requireUser()) return;
+
+        showProjectDialog(
+                "Create New Project",
+                "Start a new creative project",
+                "", "", "Create Project", null,
+                (name, description) -> {
+                    try {
+                        Project created = studio.createProject(
+                                currentUser.getId(), name, description);
+
+                        // One workflow per project, created exactly once.
+                        studio.ensureReviewWorkflow(
+                                created.getId(), currentUser.getId());
+
+                        showProjects();
+
+                    } catch (RuntimeException ex) {
+                        showAlert("Unable to Create Project", ex.getMessage());
+                    }
+                });
+    }
+
+    private void showEditProjectDialog(Project project) {
+
+        if (!requireUser()) return;
+
+        if (!isEditable(project)) {
+            showAlert("Project Locked",
+                    "This project is " + statusText(project)
+                            + " and cannot be edited right now.");
+            return;
+        }
+
+        showProjectDialog(
+                "Edit Project",
+                "Update the project details",
+                project.getName(),
+                project.getDescription() == null ? "" : project.getDescription(),
+                "Save Changes", project.getId(),
+                (name, description) -> {
+                    try {
+                        studio.updateProject(project.getId(),
+                                currentUser.getId(), name, description);
+                        showProjectWorkspace(project.getId());
+                    } catch (RuntimeException ex) {
+                        showAlert("Unable to Update Project", ex.getMessage());
+                    }
+                });
+    }
+
+    private void deleteProject(Project project) {
+
+        if (!requireUser()) return;
+
+        Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
+                "Delete \"" + project.getName() + "\" and all of its assets, "
+                        + "timeline and review history?\n"
+                        + "Your original media files are not deleted.",
+                ButtonType.OK, ButtonType.CANCEL);
+        confirm.setTitle("Delete Project");
+        confirm.setHeaderText(null);
+
+        if (confirm.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) {
+            return;
+        }
+
+        try {
+            studio.deleteProject(project.getId(), currentUser.getId());
+            editStates.remove(project.getId());
+            if (project.getId().equals(editorProjectId)) editorProjectId = null;
+            showProjects();
+        } catch (RuntimeException ex) {
+            showAlert("Unable to Delete Project", ex.getMessage());
+        }
+    }
+
+    // Returns an error message, or null when the file was added.
+    private String addFileToProject(Project project, File file) {
+
+        String type = getMediaType(file);
+
+        if (type == null) {
+            return file.getName() + ": unsupported format.";
+        }
+
+        boolean duplicate = project.getAssets().stream()
+                .anyMatch(a -> a.getFilePath().equals(file.getAbsolutePath()));
+
+        if (duplicate) {
+            return file.getName() + ": already in this project.";
+        }
+
+        try {
+            studio.importAsset(
+                    project.getId(), currentUser.getId(), file.getAbsolutePath());
+            registerInLibrary(file, type);
+            return null;
+        } catch (RuntimeException ex) {
+            return file.getName() + ": " + ex.getMessage();
+        }
+    }
+
+    private void importFilesIntoProject(Project project, Runnable onDone) {
+
+        if (!requireUser()) return;
+
+        if (!isEditable(project)) {
+            showAlert("Project Locked",
+                    "This project is " + statusText(project)
+                            + ". Assets can only be added while it is a draft "
+                            + "or has changes requested.");
+            return;
+        }
+
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Import Media into " + project.getName());
+        chooser.getExtensionFilters().addAll(
+                new FileChooser.ExtensionFilter("Supported Media",
+                        "*.png", "*.jpg", "*.jpeg", "*.mp4", "*.wav", "*.txt"),
+                new FileChooser.ExtensionFilter("All Files", "*.*")
+        );
+
+        List<File> files = chooser.showOpenMultipleDialog(
+                content.getScene().getWindow());
+
+        if (files == null) return;
+
+        List<String> problems = new ArrayList<>();
+
+        for (File file : files) {
+            String problem = addFileToProject(project, file);
+            if (problem != null) problems.add(problem);
+        }
+
+        if (!problems.isEmpty()) {
+            showAlert("Some files were not imported",
+                    String.join("\n", problems));
+        }
+
+        onDone.run();
+    }
+
+    private void showProjectWorkspace(String projectId) {
+
+        Project project = findProject(projectId);
+
+        if (project == null) {
+            showProjects();
+            return;
+        }
+
+        currentPage = () -> showProjectWorkspace(projectId);
+        content.getChildren().clear();
+
+        boolean editable = isEditable(project);
+        ReviewWorkflow workflow = workflowOf(project);
+
+        Button backButton = createEditorToolButton("← Back to Projects");
+        backButton.setOnAction(e -> showProjects());
+
+        Label title = new Label(project.getName());
+        title.setStyle(
+                "-fx-text-fill: " + TEXT + ";" +
+                        "-fx-font-size: 27px;" +
+                        "-fx-font-weight: bold;"
+        );
+
+        Label subtitle = new Label(
+                project.getDescription() == null || project.getDescription().isBlank()
+                        ? "No description." : project.getDescription());
+        subtitle.setWrapText(true);
+        subtitle.setStyle(
+                "-fx-text-fill: " + MUTED + ";" +
+                        "-fx-font-size: 13px;"
+        );
+
+        VBox heading = new VBox(8, title, subtitle);
+
+        Button openEditor = actionButton("Open in Editor");
+        openEditor.setOnAction(e -> {
+            editorProjectId = project.getId();
+            showEditor();
+        });
+
+        Button editButton = createEditorToolButton("Edit Details");
+        editButton.setOnAction(e -> showEditProjectDialog(project));
+
+        Button deleteButton = createEditorToolButton("Delete Project");
+        deleteButton.setOnAction(e -> deleteProject(project));
+
+        HBox projectActions = new HBox(10, openEditor, editButton, deleteButton);
+        projectActions.setAlignment(Pos.CENTER_LEFT);
+
+        // ---- Project information (all values come from the backend) ----
+        VBox information = new VBox(12);
+        information.setPadding(new Insets(22));
+        information.setStyle(cardStyle());
+
+        Label infoTitle = new Label("Project Information");
+        infoTitle.setStyle(
+                "-fx-text-fill: " + TEXT + ";" +
+                        "-fx-font-size: 17px;" +
+                        "-fx-font-weight: bold;"
+        );
+
+        Label status = new Label(statusText(project));
+        status.setPadding(new Insets(6, 10, 6, 10));
+        status.setStyle(getReviewStatusStyle(statusText(project)));
+
+        Label owner = new Label("Project Owner: " + project.getOwner().getName());
+        Label assetCount = new Label("Assets: " + project.getAssets().size());
+        Label exportable = new Label("Export: " + (workflow.canExport()
+                ? "eligible (approved)" : "not available until approved"));
+        Label updated = new Label("Last updated: " + project.getUpdatedAt()
+                .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")));
+
+        for (Label label : List.of(owner, assetCount, exportable, updated)) {
+            label.setStyle(
+                    "-fx-text-fill: " + MUTED + ";" +
+                            "-fx-font-size: 13px;"
+            );
+        }
+
+        information.getChildren().addAll(
+                infoTitle, status, owner, assetCount, exportable, updated);
+
+        if (!workflow.getComments().isEmpty()) {
+            Label commentsTitle = new Label("Review comments");
+            commentsTitle.setStyle("-fx-text-fill: " + TEXT + ";-fx-font-weight: bold;");
+            Label comments = new Label(String.join("\n", workflow.getComments()));
+            comments.setWrapText(true);
+            comments.setStyle("-fx-text-fill: " + MUTED + ";");
+            information.getChildren().addAll(commentsTitle, comments);
+        }
+
+        if (!editable) {
+            Label lock = new Label("This project is " + statusText(project)
+                    + ", so it is locked for editing.");
+            lock.setStyle("-fx-text-fill: #E0B25A;");
+            information.getChildren().add(lock);
+        }
+
+        // ---- Collaborators ----
+        Label collaboratorsTitle = new Label("Collaborators");
+        collaboratorsTitle.setStyle(
+                "-fx-text-fill: " + TEXT + ";" +
+                        "-fx-font-size: 18px;" +
+                        "-fx-font-weight: bold;"
+        );
+
+        Label collaboratorsHint = new Label(
+                "Manage project members and their permissions."
+        );
+        collaboratorsHint.setStyle("-fx-text-fill: " + MUTED + ";");
+
+        TextField collaboratorInput = new TextField();
+
+        ComboBox<String> roleSelector = new ComboBox<>();
+        roleSelector.getItems().addAll("Creator", "Reviewer", "Publisher");
+        roleSelector.setValue("Creator");
+        roleSelector.setStyle(
+                "-fx-background-color: #242837;" +
+                        "-fx-text-fill: " + TEXT + ";"
+        );
+
+        collaboratorInput.setPromptText("Enter collaborator name...");
+        collaboratorInput.setStyle(
+                "-fx-background-color: #242837;" +
+                        "-fx-text-fill: " + TEXT + ";" +
+                        "-fx-prompt-text-fill: " + MUTED + ";"
+        );
+
+        VBox collaboratorList = new VBox(8);
+
+        Button addCollaboratorButton = new Button("Add Collaborator");
+        addCollaboratorButton.setStyle(
+                "-fx-background-color: " + ACCENT + ";" +
+                        "-fx-text-fill: white;" +
+                        "-fx-background-radius: 8;" +
+                        "-fx-cursor: hand;"
+        );
+
+        addCollaboratorButton.setOnAction(e -> {
+
+            String name = collaboratorInput.getText().trim();
+
+            if (name.isEmpty()) {
+                showAlert("Missing Collaborator", "Enter a collaborator name.");
+                return;
+            }
+
+            User collaboratorUser = studio.getAllUsers().stream()
+                    .filter(user -> user.getName().equalsIgnoreCase(name))
+                    .findFirst()
+                    .orElse(null);
+
+            if (collaboratorUser == null) {
+                showAlert(
+                        "User Not Found",
+                        "Register this user in Accounts before assigning them."
+                );
+                return;
+            }
+
+            Role selectedRole = Role.valueOf(
+                    roleSelector.getValue().toUpperCase()
+            );
+
+            if (collaboratorUser.getRole() != selectedRole) {
+                showAlert(
+                        "Role Mismatch",
+                        "This user's registered role is "
+                                + collaboratorUser.getRole()
+                                + ". Select that role instead."
+                );
+                return;
+            }
+
+            try {
+                studio.assignCollaborator(
+                        project.getId(),
+                        project.getOwner().getId(),
+                        collaboratorUser.getId()
+                );
+
+                collaboratorInput.clear();
+                refreshCollaboratorList(project, collaboratorList);
+
+            } catch (RuntimeException ex) {
+                showAlert("Unable to Assign Collaborator", ex.getMessage());
+            }
+        });
+
+        HBox collaboratorInputRow = new HBox(
+                10, collaboratorInput, roleSelector, addCollaboratorButton
+        );
+        collaboratorInputRow.setAlignment(Pos.CENTER_LEFT);
+        HBox.setHgrow(collaboratorInput, Priority.ALWAYS);
+
+        VBox collaboratorsSection = new VBox(
+                15,
+                collaboratorsTitle,
+                collaboratorsHint,
+                collaboratorInputRow,
+                collaboratorList
+        );
+
+        collaboratorsSection.setPadding(new Insets(22));
+        collaboratorsSection.setStyle(cardStyle());
+        refreshCollaboratorList(project, collaboratorList);
+
+        // ---- Project assets (Project.getAssets() is the only source) ----
+        Label assetsTitle = new Label("Project Assets");
+        assetsTitle.setStyle(
+                "-fx-text-fill: " + TEXT + ";" +
+                        "-fx-font-size: 18px;" +
+                        "-fx-font-weight: bold;"
+        );
+
+        Label assetsHint = new Label(
+                "Media files that belong to this project. The Media Library is a "
+                        + "separate catalog of files; adding from it attaches the "
+                        + "file to this project."
+        );
+        assetsHint.setWrapText(true);
+        assetsHint.setStyle("-fx-text-fill: " + MUTED + ";");
+
+        VBox projectAssetList = new VBox(8);
+
+        Button importButton = actionButton("↑ Import File...");
+        importButton.setDisable(!editable);
+        importButton.setOnAction(e ->
+                importFilesIntoProject(project,
+                        () -> showProjectWorkspace(project.getId())));
+
+        ComboBox<AssetItem> librarySelector = new ComboBox<>();
+        librarySelector.setPromptText("Add from Media Library...");
+        librarySelector.setMaxWidth(Double.MAX_VALUE);
+        librarySelector.setDisable(!editable);
+        librarySelector.getItems().setAll(assetList.stream()
+                .filter(item -> item.path != null && new File(item.path).isFile())
+                .filter(item -> project.getAssets().stream()
+                        .noneMatch(a -> a.getFilePath().equals(item.path)))
+                .toList());
+        librarySelector.setConverter(new javafx.util.StringConverter<>() {
+            @Override
+            public String toString(AssetItem asset) {
+                return asset == null ? "" : asset.name + " (" + asset.type + ")";
+            }
+
+            @Override
+            public AssetItem fromString(String value) {
+                return null;
+            }
+        });
+
+        Button addFromLibrary = actionButton("+ Add Asset");
+        addFromLibrary.setDisable(!editable);
+        addFromLibrary.setOnAction(e -> {
+
+            AssetItem selected = librarySelector.getValue();
+
+            if (selected == null) {
+                showAlert("No Asset Selected",
+                        "Select a file from the Media Library to add.");
+                return;
+            }
+
+            if (!requireUser()) return;
+
+            String problem = addFileToProject(project, new File(selected.path));
+
+            if (problem != null) {
+                showAlert("Unable to Add Asset", problem);
+                return;
+            }
+
+            showProjectWorkspace(project.getId());
+        });
+
+        HBox assetInputRow = new HBox(10, librarySelector, addFromLibrary, importButton);
+        assetInputRow.setAlignment(Pos.CENTER_LEFT);
+        HBox.setHgrow(librarySelector, Priority.ALWAYS);
+
+        VBox assetsSection = new VBox(
+                15, assetsTitle, assetsHint, assetInputRow, projectAssetList
+        );
+
+        assetsSection.setPadding(new Insets(22));
+        assetsSection.setStyle(cardStyle());
+
+        refreshProjectAssetList(project, projectAssetList, editable);
+
+        content.getChildren().addAll(
+                backButton,
+                heading,
+                projectActions,
+                information,
+                assetsSection,
+                collaboratorsSection
+        );
+    }
+
+    private void refreshProjectAssetList(
+            Project project, VBox projectAssetList, boolean editable) {
+
+        projectAssetList.getChildren().clear();
+
+        if (project.getAssets().isEmpty()) {
+            Label emptyLabel = new Label(
+                    "No assets in this project yet. Import a file to start."
+            );
+
+            emptyLabel.setStyle(
+                    "-fx-text-fill: " + MUTED + ";" +
+                            "-fx-font-size: 12px;"
+            );
+
+            projectAssetList.getChildren().add(emptyLabel);
+            return;
+        }
+
+        for (Asset asset : project.getAssets()) {
+
+            File file = new File(asset.getFilePath());
+
+            Label nameLabel = new Label(asset.getFileName());
+            nameLabel.setStyle(
+                    "-fx-text-fill: " + TEXT + ";" +
+                            "-fx-font-size: 13px;" +
+                            "-fx-font-weight: bold;"
+            );
+
+            String metadata;
+            try {
+                metadata = asset.extractMetadata();
+            } catch (RuntimeException ex) {
+                metadata = "metadata unavailable";
+            }
+
+            Label infoLabel = new Label(
+                    asset.getFileType() + "  •  " + formatFileSize(file.length())
+                            + "  •  " + metadata
+            );
+            infoLabel.setWrapText(true);
+            infoLabel.setStyle(
+                    "-fx-text-fill: " + MUTED + ";" +
+                            "-fx-font-size: 11px;"
+            );
+
+            VBox assetInfo = new VBox(5, nameLabel, infoLabel);
+
+            HBox assetRow = new HBox(10);
+            assetRow.setAlignment(Pos.CENTER_LEFT);
+
+            if (mediaKey(asset).equals("IMAGE") && file.isFile()) {
+                try {
+                    ImageView thumb = new ImageView(new Image(
+                            file.toURI().toString(), 64, 44, true, true));
+                    assetRow.getChildren().add(thumb);
+                } catch (RuntimeException ignored) {
+                    // Thumbnail is optional.
+                }
+            }
+
+            Region spacer = new Region();
+            HBox.setHgrow(spacer, Priority.ALWAYS);
+
+            Button removeButton = new Button("Remove");
+            removeButton.setDisable(!editable);
+            removeButton.setStyle(
+                    "-fx-background-color: #3A2630;" +
+                            "-fx-text-fill: #E58A9A;" +
+                            "-fx-background-radius: 6;" +
+                            "-fx-cursor: hand;"
+            );
+
+            removeButton.setOnAction(e -> {
+                if (!requireUser()) return;
+                try {
+                    studio.removeAsset(project.getId(), currentUser.getId(), asset);
+
+                    ProjectEditState state = editStates.get(project.getId());
+                    if (state != null) {
+                        state.clipLayers.entrySet().removeIf(entry -> {
+                            if (entry.getKey().getAsset() == asset) {
+                                state.manager.removeClip(
+                                        entry.getValue(), entry.getKey());
+                                return true;
+                            }
+                            return false;
+                        });
+                        state.editors.remove(asset.getFilePath());
+                    }
+
+                    showProjectWorkspace(project.getId());
+                } catch (RuntimeException ex) {
+                    showAlert("Unable to Remove Asset", ex.getMessage());
+                }
+            });
+
+            assetRow.getChildren().addAll(assetInfo, spacer, removeButton);
+            assetRow.setPadding(new Insets(12));
+            assetRow.setStyle(
+                    "-fx-background-color: #242837;" +
+                            "-fx-background-radius: 8;"
+            );
+
+            projectAssetList.getChildren().add(assetRow);
+        }
+    }
+
+    private void refreshCollaboratorList(
+            Project project, VBox collaboratorList) {
+
+        collaboratorList.getChildren().clear();
+
+        List<User> collaborators = new ArrayList<>(project.getCollaborators());
+
+        if (collaborators.isEmpty()) {
+            Label emptyLabel = new Label("No collaborators added yet.");
+            emptyLabel.setStyle("-fx-text-fill: " + MUTED + ";");
+            collaboratorList.getChildren().add(emptyLabel);
+            return;
+        }
+
+        for (User collaboratorUser : collaborators) {
+
+            Label nameLabel = new Label(collaboratorUser.getName());
+            nameLabel.setStyle(
+                    "-fx-text-fill: " + TEXT + ";" +
+                            "-fx-font-size: 13px;"
+            );
+
+            Label roleLabel = new Label(roleName(collaboratorUser));
+            roleLabel.setStyle(
+                    "-fx-text-fill: " + MUTED + ";" +
+                            "-fx-font-size: 12px;"
+            );
+
+            Button removeButton = new Button("Remove");
+            removeButton.setStyle(
+                    "-fx-background-color: #3A2630;" +
+                            "-fx-text-fill: #E58A9A;" +
+                            "-fx-background-radius: 6;" +
+                            "-fx-cursor: hand;"
+            );
+
+            removeButton.setOnAction(e -> {
+                try {
+                    studio.removeCollaborator(
+                            project.getId(),
+                            project.getOwner().getId(),
+                            collaboratorUser.getId()
+                    );
+
+                    refreshCollaboratorList(project, collaboratorList);
+
+                } catch (RuntimeException ex) {
+                    showAlert("Unable to Remove Collaborator", ex.getMessage());
+                }
+            });
+
+            Region spacer = new Region();
+            HBox.setHgrow(spacer, Priority.ALWAYS);
+
+            HBox collaboratorRow = new HBox(
+                    10, nameLabel, spacer, roleLabel, removeButton
+            );
+
+            collaboratorRow.setAlignment(Pos.CENTER_LEFT);
+            collaboratorRow.setPadding(new Insets(10));
+            collaboratorRow.setStyle(
+                    "-fx-background-color: #242837;" +
+                            "-fx-background-radius: 8;"
+            );
+
+            collaboratorList.getChildren().add(collaboratorRow);
+        }
+    }
+
+    private void showReviews() {
+
+        currentPage = this::showReviews;
+        content.getChildren().clear();
+
+        Label title = new Label("Reviews");
+        title.setStyle(
+                "-fx-text-fill: " + TEXT + ";" +
+                        "-fx-font-size: 27px;" +
+                        "-fx-font-weight: bold;"
+        );
+
+        Label subtitle = new Label(
+                "Draft → Pending Review → Approved → Published. "
+                        + "Switch the \"Acting as\" account (top right) to review or publish."
+        );
+        subtitle.setWrapText(true);
+        subtitle.setStyle("-fx-text-fill: " + MUTED + ";");
+
+        List<Project> projects = studio.getAllProjects();
+
+        int pending = 0;
+        int approved = 0;
+        int changes = 0;
+
+        for (Project project : projects) {
+            switch (workflowOf(project).getState().name()) {
+                case "PENDING_REVIEW" -> pending++;
+                case "APPROVED", "PUBLISHED" -> approved++;
+                case "REJECTED" -> changes++;
+                default -> { }
+            }
+        }
+
+        HBox stats = new HBox(16);
+        stats.getChildren().addAll(
+                createStat("PENDING REVIEWS", String.format("%02d", pending), "Awaiting feedback"),
+                createStat("APPROVED", String.format("%02d", approved), "Approved or published"),
+                createStat("NEEDS CHANGES", String.format("%02d", changes), "Requires attention")
+        );
+
+        Label sectionTitle = new Label("Project Reviews");
+        sectionTitle.setStyle(
+                "-fx-text-fill: " + TEXT + ";" +
+                        "-fx-font-size: 19px;" +
+                        "-fx-font-weight: bold;"
+        );
+
+        VBox reviewsList = new VBox(15);
+
+        for (Project project : projects) {
+            reviewsList.getChildren().add(createReviewCardFor(project));
+        }
+
+        if (projects.isEmpty()) {
+            Label empty = new Label("No projects have been created yet.");
+            empty.setStyle("-fx-text-fill: " + MUTED + ";");
+            reviewsList.getChildren().add(empty);
+        }
+
+        content.getChildren().addAll(
+                new VBox(8, title, subtitle),
+                stats,
+                sectionTitle,
+                reviewsList
+        );
+    }
+
+    private VBox createReviewCardFor(Project project) {
+
+        ReviewWorkflow workflow = workflowOf(project);
+        String state = workflow.getState().name();
+        String status = statusText(project);
+
+        VBox card = new VBox(12);
+        card.setPadding(new Insets(20));
+        card.setStyle(cardStyle());
+
+        Label name = new Label(project.getName());
+        name.setStyle(
+                "-fx-text-fill: " + TEXT + ";" +
+                        "-fx-font-size: 16px;" +
+                        "-fx-font-weight: bold;"
+        );
+
+        Label owner = new Label(
+                "Created by: " + project.getOwner().getName()
+                        + "   •   " + project.getAssets().size() + " asset(s)"
+        );
+        owner.setStyle("-fx-text-fill: " + MUTED + ";");
+
+        Label statusLabel = new Label(status);
+        statusLabel.setPadding(new Insets(6, 10, 6, 10));
+        statusLabel.setStyle(getReviewStatusStyle(status));
+
+        String feedback = workflow.getComments().isEmpty()
+                ? "No review comments yet."
+                : String.join("\n", workflow.getComments());
+
+        Label feedbackLabel = new Label(feedback);
+        feedbackLabel.setWrapText(true);
+        feedbackLabel.setStyle("-fx-text-fill: " + MUTED + ";");
+
+        Label historyLabel = new Label(workflow.getHistory().isEmpty()
+                ? "" : "History: " + String.join("  |  ", workflow.getHistory()));
+        historyLabel.setWrapText(true);
+        historyLabel.setStyle("-fx-text-fill: #6F7387; -fx-font-size: 11px;");
+
+        Button openButton = createEditorToolButton("Open Project");
+        openButton.setOnAction(e -> showProjectWorkspace(project.getId()));
+
+        Button submitButton = actionButton(
+                state.equals("REJECTED") ? "Resubmit for Review" : "Submit for Review");
+        Button approveButton = actionButton("Approve");
+        Button rejectButton = createEditorToolButton("Request Changes");
+        Button publishButton = actionButton("Publish");
+
+        Role role = currentUser == null ? null : currentUser.getRole();
+
+        submitButton.setDisable(role != Role.CREATOR);
+        approveButton.setDisable(role != Role.REVIEWER);
+        rejectButton.setDisable(role != Role.REVIEWER);
+        publishButton.setDisable(role != Role.PUBLISHER);
+
+        submitButton.setOnAction(e -> {
+            if (!requireUser()) return;
+
+            if (project.getAssets().isEmpty()) {
+                showAlert("Nothing to Review",
+                        "Add at least one asset to the project before submitting it.");
+                return;
+            }
+
+            try {
+                studio.submitForReview(project.getId(), currentUser.getId());
+                showReviews();
+            } catch (RuntimeException ex) {
+                showAlert("Unable to Submit Project", ex.getMessage());
+            }
+        });
+
+        approveButton.setOnAction(e -> {
+            if (!requireUser()) return;
+
+            TextInputDialog dialog = new TextInputDialog("Approved.");
+            dialog.setTitle("Approve Project");
+            dialog.setHeaderText("Approve " + project.getName());
+            dialog.setContentText("Comment (optional):");
+
+            dialog.showAndWait().ifPresent(comment -> {
+                try {
+                    studio.approveProject(
+                            project.getId(), currentUser.getId(), comment);
+                    showReviews();
+                } catch (RuntimeException ex) {
+                    showAlert("Unable to Approve Project", ex.getMessage());
+                }
+            });
+        });
+
+        rejectButton.setOnAction(e -> {
+            if (!requireUser()) return;
+
+            TextInputDialog dialog = new TextInputDialog();
+            dialog.setTitle("Request Changes");
+            dialog.setHeaderText("Feedback for " + project.getName());
+            dialog.setContentText("Enter the required changes:");
+
+            dialog.showAndWait().ifPresent(comment -> {
+                if (comment.isBlank()) {
+                    showAlert("Missing Feedback",
+                            "Please enter feedback before requesting changes.");
+                    return;
+                }
+
+                try {
+                    studio.rejectProject(
+                            project.getId(), currentUser.getId(), comment);
+                    showReviews();
+                } catch (RuntimeException ex) {
+                    showAlert("Unable to Request Changes", ex.getMessage());
+                }
+            });
+        });
+
+        publishButton.setOnAction(e -> {
+            if (!requireUser()) return;
+
+            try {
+                studio.publishProject(project.getId(), currentUser.getId());
+                showReviews();
+            } catch (RuntimeException ex) {
+                showAlert("Unable to Publish Project", ex.getMessage());
+            }
+        });
+
+        HBox actions = new HBox(10, openButton);
+
+        Label hint = new Label();
+        hint.setStyle("-fx-text-fill: #E0B25A; -fx-font-size: 11px;");
+
+        switch (state) {
+            case "DRAFT", "REJECTED" -> {
+                actions.getChildren().add(submitButton);
+                if (role != Role.CREATOR) hint.setText("Switch to a Creator account to submit.");
+            }
+            case "PENDING_REVIEW" -> {
+                actions.getChildren().addAll(approveButton, rejectButton);
+                if (role != Role.REVIEWER) hint.setText("Switch to a Reviewer account to approve or request changes.");
+            }
+            case "APPROVED" -> {
+                actions.getChildren().add(publishButton);
+                if (role != Role.PUBLISHER) hint.setText("Approved and ready to export. Switch to a Publisher account to publish.");
+                else hint.setText("Approved and ready to export.");
+            }
+            case "PUBLISHED" -> hint.setText("Published and ready to export.");
+            default -> { }
+        }
+
+        card.getChildren().addAll(
+                name, owner, statusLabel, feedbackLabel, historyLabel, actions, hint
+        );
+
+        return card;
+    }
+
+    private String getReviewStatusStyle(String status) {
+
+        String backgroundColor;
+
+        switch (status) {
+
+            case "Pending Review":
+                backgroundColor = "#66501F";
+                break;
+
+            case "Approved":
+                backgroundColor = "#285C4B";
+                break;
+
+            case "Published":
+                backgroundColor = "#2F4F8F";
+                break;
+
+            case "Changes Requested":
+                backgroundColor = "#8B3038";
+                break;
+
+            default:
+                backgroundColor = "#444455";
+        }
+
+        return
+                "-fx-background-color: " + backgroundColor + ";" +
+                        "-fx-text-fill: white;" +
+                        "-fx-background-radius: 12;" +
+                        "-fx-font-size: 10px;" +
+                        "-fx-font-weight: bold;";
+    }
+
+    private ExportStrategy strategyFor(String preset) {
+        return switch (preset) {
+            case "Social" -> new SocialExportStrategy();
+            case "Web" -> new WebExportStrategy();
+            default -> new ArchiveExportStrategy();
+        };
+    }
+
+    private String describePreset(String preset) {
+        var settings = strategyFor(preset).getSettings();
+
+        String purpose = switch (preset) {
+            case "Social" -> "Compressed, social-media-ready output.";
+            case "Web" -> "Optimized output suitable for websites.";
+            default -> "High-quality output with minimal compression.";
+        };
+
+        return purpose + "\nFormat: " + settings.format()
+                + "  |  Resolution: " + settings.resolution()
+                + "  |  Compression: " + settings.compression();
+    }
+
+    private void showExports() {
+
+        currentPage = this::showExports;
+        content.getChildren().clear();
+
+        Label heading = new Label("Exports");
+        heading.setStyle(
+                "-fx-text-fill: " + TEXT + ";" +
+                        "-fx-font-size: 27px;" +
+                        "-fx-font-weight: bold;"
+        );
+
+        Label subtitle = new Label(
+                "Approved projects appear here automatically. Choose a preset, "
+                        + "run the export and save the generated package."
+        );
+        subtitle.setWrapText(true);
+        subtitle.setStyle(
+                "-fx-text-fill: " + MUTED + ";" +
+                        "-fx-font-size: 13px;"
+        );
+
+        VBox headingBox = new VBox(8, heading, subtitle);
+
+        VBox configCard = new VBox(18);
+        configCard.setPadding(new Insets(24));
+        configCard.setStyle(cardStyle());
+
+        Label configTitle = new Label("Export Configuration");
+        configTitle.setStyle(
+                "-fx-text-fill: " + TEXT + ";" +
+                        "-fx-font-size: 18px;" +
+                        "-fx-font-weight: bold;"
+        );
+
+        Label projectLabel = new Label("Eligible Project (approved or published)");
+        projectLabel.setStyle("-fx-text-fill: " + MUTED + ";");
+
+        List<Project> eligible = studio.getAllProjects().stream()
+                .filter(this::canExport)
+                .toList();
+
+        ComboBox<Project> projectSelector = new ComboBox<>();
+        projectSelector.getItems().setAll(eligible);
+        projectSelector.setPromptText(eligible.isEmpty()
+                ? "No approved projects yet" : "Choose a project...");
+        projectSelector.setMaxWidth(Double.MAX_VALUE);
+        projectSelector.setConverter(new javafx.util.StringConverter<>() {
+            @Override
+            public String toString(Project project) {
+                return project == null ? ""
+                        : project.getName() + "  (" + statusText(project) + ")";
+            }
+
+            @Override
+            public Project fromString(String value) {
+                return null;
+            }
+        });
+
+        Label projectInfo = new Label(eligible.isEmpty()
+                ? "Approve a project in Reviews and it will show up here immediately."
+                : "Select a project to see what will be exported.");
+        projectInfo.setWrapText(true);
+        projectInfo.setStyle(
+                "-fx-text-fill: " + MUTED + ";" +
+                        "-fx-font-size: 12px;"
+        );
+
+        projectSelector.setOnAction(e -> {
+            Project project = projectSelector.getValue();
+            if (project == null) return;
+
+            ProjectEditState state = editStates.get(project.getId());
+            boolean fromTimeline = state != null && !state.clipLayers.isEmpty();
+
+            projectInfo.setText(
+                    project.getAssets().size() + " asset(s)   •   source size "
+                            + String.format("%.2f MB", projectSourceSizeMb(project))
+                            + "   •   duration " + projectDurationSeconds(project) + " s ("
+                            + (fromTimeline ? "from the timeline" : "estimated from the assets")
+                            + ")");
+        });
+
+        Label presetLabel = new Label("Export Preset");
+        presetLabel.setStyle("-fx-text-fill: " + MUTED + ";");
+
+        ComboBox<String> presetSelector = new ComboBox<>();
+        presetSelector.getItems().addAll("Social", "Web", "Archive");
+        presetSelector.setPromptText("Choose an export preset...");
+        presetSelector.setMaxWidth(Double.MAX_VALUE);
+
+        Label presetDescription = new Label(
+                "A preset decides how the finished project is packaged "
+                        + "(it is not a project type).");
+        presetDescription.setWrapText(true);
+        presetDescription.setStyle(
+                "-fx-text-fill: " + MUTED + ";" +
+                        "-fx-font-size: 12px;"
+        );
+
+        presetSelector.setOnAction(e -> {
+            if (presetSelector.getValue() != null) {
+                presetDescription.setText(describePreset(presetSelector.getValue()));
+            }
+        });
+
+        VBox jobsList = new VBox(12);
+        exportJobsBox = jobsList;
+
+        VBox jobsCard = new VBox(18);
+        jobsCard.setPadding(new Insets(24));
+        jobsCard.setStyle(cardStyle());
+
+        Label jobsTitle = new Label("Export Jobs");
+        jobsTitle.setStyle(
+                "-fx-text-fill: " + TEXT + ";" +
+                        "-fx-font-size: 18px;" +
+                        "-fx-font-weight: bold;"
+        );
+
+        jobsCard.getChildren().addAll(jobsTitle, jobsList);
+
+        VBox logBox = new VBox(6);
+        exportLogBox = logBox;
+
+        VBox logCard = new VBox(12);
+        logCard.setPadding(new Insets(24));
+        logCard.setStyle(cardStyle());
+
+        Label logTitle = new Label("Notifications & Job History");
+        logTitle.setStyle(
+                "-fx-text-fill: " + TEXT + ";" +
+                        "-fx-font-size: 18px;" +
+                        "-fx-font-weight: bold;"
+        );
+
+        logCard.getChildren().addAll(logTitle, logBox);
+
+        refreshExportJobs(jobsList);
+
+        Label queueStatus = new Label();
+        queueStatus.setWrapText(true);
+        queueStatus.setStyle("-fx-text-fill: #75C99B; -fx-font-size: 12px;");
+
+        Button queueButton = actionButton("Queue Export");
+        queueButton.setDisable(eligible.isEmpty());
+
+        queueButton.setOnAction(e -> {
+
+            Project project = projectSelector.getValue();
+            String selectedPreset = presetSelector.getValue();
+
+            if (project == null || selectedPreset == null) {
+                showAlert(
+                        "Missing Information",
+                        "Please select a project and an export preset."
+                );
+                return;
+            }
+
+            double sourceSizeMb = projectSourceSizeMb(project);
+
+            if (project.getAssets().isEmpty() || sourceSizeMb <= 0) {
+                showAlert(
+                        "No Source Files",
+                        "This project has no readable media files to export."
+                );
+                return;
+            }
+
+            try {
+                studio.setExportStrategy(strategyFor(selectedPreset));
+
+                ProjectExportInfo exportInfo = new ProjectExportInfo(
+                        project,
+                        projectDurationSeconds(project),
+                        sourceSizeMb
+                );
+
+                ExportJob job = studio.enqueueExport(project.getId(), exportInfo);
+
+                refreshExportJobs(jobsList);
+
+                queueStatus.setText("Job #" + job.getId() + " queued ("
+                        + project.getName() + " / " + job.getPresetName()
+                        + "). Press Start Export on its card.");
+
+            } catch (RuntimeException ex) {
+                showAlert("Unable to Queue Export", ex.getMessage());
+            }
+        });
+
+        configCard.getChildren().addAll(
+                configTitle,
+                projectLabel,
+                projectSelector,
+                projectInfo,
+                presetLabel,
+                presetSelector,
+                presetDescription,
+                queueButton,
+                queueStatus
+        );
+
+        content.getChildren().addAll(
+                headingBox,
+                configCard,
+                jobsCard,
+                logCard
+        );
+    }
+
+    private void refreshExportLog() {
+
+        if (exportLogBox == null) return;
+
+        exportLogBox.getChildren().clear();
+
+        List<String> notifications = notificationObserver.getNotifications();
+        List<String> history = historyObserver.getEntries();
+
+        if (notifications.isEmpty() && history.isEmpty()) {
+            Label empty = new Label("Nothing yet.");
+            empty.setStyle("-fx-text-fill: " + MUTED + ";");
+            exportLogBox.getChildren().add(empty);
+            return;
+        }
+
+        for (String line : notifications) {
+            Label label = new Label("🔔 " + line);
+            label.setWrapText(true);
+            label.setStyle("-fx-text-fill: #C8BDFB; -fx-font-size: 12px;");
+            exportLogBox.getChildren().add(label);
+        }
+
+        for (String line : history) {
+            Label label = new Label("• " + line);
+            label.setWrapText(true);
+            label.setStyle("-fx-text-fill: " + MUTED + "; -fx-font-size: 12px;");
+            exportLogBox.getChildren().add(label);
+        }
+    }
+
+    private void refreshExportJobs(VBox jobsList) {
+
+        jobsList.getChildren().clear();
+
+        List<ExportJob> jobs = new ArrayList<>(studio.getExportJobs());
+        java.util.Collections.reverse(jobs);
+
+        if (jobs.isEmpty()) {
+            Label emptyLabel = new Label("No export jobs yet.");
+            emptyLabel.setStyle("-fx-text-fill: " + MUTED + ";");
+            jobsList.getChildren().add(emptyLabel);
+            refreshExportLog();
+            return;
+        }
+
+        for (ExportJob job : jobs) {
+
+            ExportStatus status = job.getStatus();
+
+            VBox jobCard = new VBox(10);
+            jobCard.setPadding(new Insets(15));
+            jobCard.setStyle(
+                    "-fx-background-color: #242438;" +
+                            "-fx-background-radius: 10;"
+            );
+
+            Label projectLabel = new Label(
+                    "#" + job.getId() + "  " + job.getProjectName());
+            projectLabel.setStyle(
+                    "-fx-text-fill: " + TEXT + ";" +
+                            "-fx-font-size: 14px;" +
+                            "-fx-font-weight: bold;"
+            );
+
+            String detailText =
+                    "Preset: " + job.getPresetName() +
+                            "     |     Status: " + status +
+                            "     |     Progress: " + job.getProgress() + "%";
+
+            if (armedFailures.contains(job.getId()) && status == ExportStatus.QUEUED) {
+                detailText += "     |     failure armed";
+            }
+
+            Label detailsLabel = new Label(detailText);
+            detailsLabel.setStyle(
+                    "-fx-text-fill: " + MUTED + ";" +
+                            "-fx-font-size: 12px;"
+            );
+
+            ProgressBar progressBar =
+                    new ProgressBar(job.getProgress() / 100.0);
+            progressBar.setMaxWidth(Double.MAX_VALUE);
+
+            boolean waiting = status == ExportStatus.QUEUED
+                    && !startedJobs.contains(job.getId());
+
+            Button startButton = actionButton("Start Export");
+            startButton.setDisable(!waiting);
+
+            startButton.setOnAction(e -> {
+                startedJobs.add(job.getId());
+                refreshExportJobs(jobsList);
+
+                exportExecutor.submit(() -> {
+                    try {
+                        studio.runExport(job.getId());
+                    } catch (RuntimeException ex) {
+                        Platform.runLater(() ->
+                                showAlert("Export Error", ex.getMessage()));
+                    } finally {
+                        Platform.runLater(() -> {
+                            if (exportJobsBox != null
+                                    && exportJobsBox.getScene() != null) {
+                                refreshExportJobs(exportJobsBox);
+                            }
+                        });
+                    }
+                });
+            });
+
+            Button errorButton = actionButton("Simulate Error");
+            errorButton.setDisable(!waiting);
+
+            errorButton.setOnAction(e -> {
+                try {
+                    job.simulateFailureAt(40);
+                    armedFailures.add(job.getId());
+                    refreshExportJobs(jobsList);
+                } catch (RuntimeException ex) {
+                    showAlert("Export Error", ex.getMessage());
+                }
+            });
+
+            HBox actionButtons = new HBox(8, startButton, errorButton);
+
+            jobCard.getChildren().addAll(
+                    projectLabel,
+                    detailsLabel,
+                    progressBar,
+                    actionButtons
+            );
+
+            if (status == ExportStatus.COMPLETED) {
+                Label summaryLabel = new Label(job.getSummary().toString());
+                summaryLabel.setWrapText(true);
+                summaryLabel.setStyle(
+                        "-fx-text-fill: #75C99B;" +
+                                "-fx-font-size: 12px;"
+                );
+
+                Button saveButton = actionButton("Save Output...");
+                saveButton.setOnAction(e -> saveExportOutput(job));
+                actionButtons.getChildren().add(saveButton);
+
+                jobCard.getChildren().add(summaryLabel);
+
+                File saved = savedExports.get(job.getId());
+                if (saved != null) {
+                    Label savedLabel = new Label("Saved to: " + saved.getAbsolutePath());
+                    savedLabel.setWrapText(true);
+                    savedLabel.setStyle(
+                            "-fx-text-fill: " + MUTED + ";" +
+                                    "-fx-font-size: 11px;"
+                    );
+                    jobCard.getChildren().add(savedLabel);
+                }
+            }
+
+            if (status == ExportStatus.FAILED) {
+                Label errorLabel = new Label(job.getErrorMessage());
+                errorLabel.setWrapText(true);
+                errorLabel.setStyle(
+                        "-fx-text-fill: #E87979;" +
+                                "-fx-font-size: 12px;"
+                );
+                jobCard.getChildren().add(errorLabel);
+            }
+
+            jobsList.getChildren().add(jobCard);
+        }
+
+        refreshExportLog();
+    }
+
+    private void saveExportOutput(ExportJob job) {
+
+        ExportSummary summary = job.getSummary();
+
+        if (summary == null || job.getStatus() != ExportStatus.COMPLETED) {
+            showAlert("Nothing to Save", "This export has not completed.");
+            return;
+        }
+
+        Project project = null;
+        if (job.getExportableProject() instanceof ProjectExportInfo info) {
+            project = findProject(info.getProject().getId());
+        }
+
+        if (project == null) {
+            showAlert("Project Not Found",
+                    "The project for this export no longer exists.");
+            return;
+        }
+
+        String base = summary.fileName();
+        int dot = base.lastIndexOf('.');
+        if (dot > 0) base = base.substring(0, dot);
+
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Save Export Package");
+        chooser.setInitialFileName(base + "_export.zip");
+        chooser.getExtensionFilters().add(
+                new FileChooser.ExtensionFilter("Export package (*.zip)", "*.zip"));
+
+        File destination = chooser.showSaveDialog(content.getScene().getWindow());
+
+        if (destination == null) return;
+
+        if (!destination.getName().toLowerCase().endsWith(".zip")) {
+            destination = new File(destination.getAbsolutePath() + ".zip");
+        }
+
+        final File target = destination;
+        final Project exported = project;
+
+        // Read GUI/backend state here on the FX thread, write files in the background.
+        final String manifest = buildExportManifest(job, exported, summary);
+        final ProjectEditState editState = editStates.get(exported.getId());
+        final Map<String, Editor> editorSnapshot = editState == null
+                ? Map.of() : new HashMap<>(editState.editors);
+        final List<Asset> assetSnapshot = new ArrayList<>(exported.getAssets());
+
+        exportExecutor.submit(() -> {
+            Path tempDir = null;
+            try {
+                tempDir = Files.createTempDirectory("studio-export");
+
+                Map<String, Path> files =
+                        collectExportFiles(assetSnapshot, editorSnapshot, tempDir);
+
+                ExportPackageWriter.write(target.toPath(), manifest, files);
+
+                if (!target.isFile() || target.length() == 0) {
+                    throw new IOException("The package file was not created.");
+                }
+
+                Platform.runLater(() -> {
+                    savedExports.put(job.getId(), target);
+                    if (exportJobsBox != null && exportJobsBox.getScene() != null) {
+                        refreshExportJobs(exportJobsBox);
+                    }
+                    Alert saved = new Alert(Alert.AlertType.INFORMATION,
+                            target.getAbsolutePath() + "\n("
+                                    + formatFileSize(target.length()) + ")");
+                    saved.setTitle("Export Saved");
+                    saved.setHeaderText("Export package written");
+                    saved.showAndWait();
+                });
+
+            } catch (Exception ex) {
+                Platform.runLater(() ->
+                        showAlert("Unable to Save Export", ex.getMessage()));
+            } finally {
+                if (tempDir != null) deleteQuietly(tempDir);
+            }
+        });
+    }
+
+    private void deleteQuietly(Path directory) {
+        try (var walk = Files.walk(directory)) {
+            walk.sorted(java.util.Comparator.reverseOrder())
+                    .forEach(p -> p.toFile().delete());
+        } catch (IOException ignored) {
+            // Temporary files only.
+        }
+    }
+
+    // Original media is copied as-is; edited images are rendered from
+    // the editor's decorator chain into the temp directory.
+    private Map<String, Path> collectExportFiles(
+            List<Asset> assets, Map<String, Editor> editors, Path tempDir)
+            throws IOException {
+
+        Map<String, Path> files = new LinkedHashMap<>();
+        int index = 1;
+
+        for (Asset asset : assets) {
+
+            Path source = Path.of(asset.getFilePath());
+
+            if (!Files.isRegularFile(source)) {
+                throw new IOException("Source file is missing: " + source);
+            }
+
+            String prefix = String.format("%02d_", index++);
+            files.put("media/" + prefix + asset.getFileName(), source);
+
+            if (mediaKey(asset).equals("IMAGE")) {
+                Editor editor = editors.get(asset.getFilePath());
+
+                if (editor != null
+                        && !editor.getCurrentMedia().getOperations().isEmpty()) {
+
+                    String name = asset.getFileName();
+                    int dot = name.lastIndexOf('.');
+                    if (dot > 0) name = name.substring(0, dot);
+
+                    String editedName = prefix + name + "_edited.png";
+                    Path edited = tempDir.resolve(editedName);
+
+                    imageRenderer.renderAndExport(
+                            editor.getCurrentMedia(), edited.toString());
+
+                    files.put("edited/" + editedName, edited);
+                }
+            }
+        }
+
+        return files;
+    }
+
+    private String buildExportManifest(
+            ExportJob job, Project project, ExportSummary summary) {
+
+        StringBuilder sb = new StringBuilder();
+        var settings = summary.settings();
+
+        sb.append("DIGITAL MEDIA STUDIO - EXPORT PACKAGE\n");
+        sb.append("=====================================\n\n");
+        sb.append("Project: ").append(project.getName()).append('\n');
+        sb.append("Project ID: ").append(project.getId()).append('\n');
+        sb.append("Description: ").append(project.getDescription() == null
+                ? "" : project.getDescription()).append('\n');
+        sb.append("Owner: ").append(project.getOwner().getName()).append('\n');
+        sb.append("Review status: ").append(workflowOf(project).getState().name()).append('\n');
+
+        for (String comment : workflowOf(project).getComments()) {
+            sb.append("  Review comment - ").append(comment).append('\n');
+        }
+
+        sb.append("\nExport job: #").append(job.getId()).append('\n');
+        sb.append("Preset: ").append(summary.preset()).append('\n');
+        sb.append("Format: ").append(settings.format()).append('\n');
+        sb.append("Resolution: ").append(settings.resolution()).append('\n');
+        sb.append("Compression: ").append(settings.compression()).append('\n');
+        sb.append("Output file name: ").append(summary.fileName()).append('\n');
+        sb.append(String.format("Estimated output size: %.2f MB%n", summary.sizeMb()));
+        sb.append("Duration: ").append(summary.durationSeconds()).append(" s\n");
+        sb.append("Generated: ").append(java.time.LocalDateTime.now()).append("\n\n");
+
+        sb.append("Assets:\n");
+        for (Asset asset : project.getAssets()) {
+            sb.append("  - ").append(asset.getFileName())
+                    .append(" (").append(asset.getFileType()).append(", ")
+                    .append(new File(asset.getFilePath()).length()).append(" bytes) ")
+                    .append(asset.extractMetadata()).append('\n');
+        }
+
+        ProjectEditState state = editStates.get(project.getId());
+
+        sb.append("\nTimeline:\n");
+        if (state == null || state.clipLayers.isEmpty()) {
+            sb.append("  (no clips arranged)\n");
+        } else {
+            state.clipLayers.entrySet().stream()
+                    .sorted(java.util.Comparator.comparingDouble(
+                            en -> en.getKey().getStartTime()))
+                    .forEach(en -> sb.append(String.format(
+                            "  - [%s] %s  %.1fs - %.1fs  (%s)%n",
+                            en.getValue().getName(),
+                            en.getKey().getName(),
+                            en.getKey().getStartTime(),
+                            en.getKey().getEndTime(),
+                            en.getKey().getAsset().getFileName())));
+        }
+
+        sb.append("\nEdits applied:\n");
+        boolean anyEdits = false;
+        if (state != null) {
+            for (Map.Entry<String, Editor> en : state.editors.entrySet()) {
+                var log = en.getValue().getHistory().getHistoryLog();
+                if (log.isEmpty()) continue;
+                anyEdits = true;
+                sb.append("  ").append(new File(en.getKey()).getName()).append(":\n");
+                for (String line : log) {
+                    sb.append("    ").append(line).append('\n');
+                }
+            }
+        }
+        if (!anyEdits) sb.append("  (none)\n");
+
+        sb.append("\nNote: this is a simulated render. media/ holds copies of the ")
+                .append("original source files; edited/ holds rendered copies of ")
+                .append("edited images. The original files were not modified.\n");
+
+        return sb.toString();
     }
 }
