@@ -66,6 +66,11 @@ import com.digitalmedia.export.SocialExportStrategy;
 import com.digitalmedia.export.WebExportStrategy;
 import com.digitalmedia.export.ArchiveExportStrategy;
 import com.digitalmedia.export.ProjectExportInfo;
+import com.digitalmedia.export.CompositionExportInfo;
+import com.digitalmedia.rendering.CompositionRenderPlanner;
+import com.digitalmedia.rendering.CompositionRenderer;
+import com.digitalmedia.rendering.RenderPlan;
+import com.digitalmedia.rendering.RenderedComposition;
 import com.digitalmedia.export.ProgressObserver;
 import com.digitalmedia.export.NotificationObserver;
 import com.digitalmedia.export.JobHistoryObserver;
@@ -1487,8 +1492,7 @@ public class Main extends Application {
 
         saveButton.setOnAction(e -> {
             if (timelineMode) {
-                showAlert("Timeline Export Not Available",
-                        "This version previews and edits timeline arrangements but does not render them into a combined video/audio file. Select a source asset to export it individually.");
+                exportTimelineFromEditor();
                 return;
             }
 
@@ -2782,46 +2786,6 @@ public class Main extends Application {
     private ProjectEditState editStateFor(Project project) {
         return editStates.computeIfAbsent(
                 project.getId(), id -> new ProjectEditState(project.getName()));
-    }
-
-    private double defaultClipDuration(Asset asset) {
-        switch (mediaKey(asset)) {
-            case "VIDEO":
-                return 10.0;
-            case "AUDIO":
-                java.util.regex.Matcher m = java.util.regex.Pattern
-                        .compile("Duration: (\\d+) seconds")
-                        .matcher(asset.extractMetadata());
-                if (m.find() && Integer.parseInt(m.group(1)) > 0) {
-                    return Integer.parseInt(m.group(1));
-                }
-                return 30.0;
-            default:
-                return 5.0;
-        }
-    }
-
-    // Duration comes from the project's timeline when it has clips,
-    // otherwise from its assets (same defaults the timeline uses).
-    private int projectDurationSeconds(Project project) {
-        ProjectEditState state = editStates.get(project.getId());
-        double seconds = 0;
-
-        if (state != null && !state.clipLayers.isEmpty()) {
-            seconds = state.clipLayers.keySet().stream()
-                    .mapToDouble(Clip::getEndTime).max().orElse(0);
-        } else {
-            for (Asset asset : project.getAssets()) {
-                seconds += defaultClipDuration(asset);
-            }
-        }
-        return (int) Math.max(1, Math.ceil(seconds));
-    }
-
-    private double projectSourceSizeMb(Project project) {
-        return project.getAssets().stream()
-                .mapToLong(a -> new File(a.getFilePath()).length())
-                .sum() / (1024.0 * 1024.0);
     }
 
     private void registerInLibrary(File file, String type) {
@@ -4241,7 +4205,8 @@ public class Main extends Application {
 
         Label subtitle = new Label(
                 "Approved projects appear here automatically. Choose a preset, "
-                        + "run the export and save the generated package."
+                        + "run the export and save the package. The export is the project's "
+                        + "final timeline composition, rendered as one slideshow with its soundtrack."
         );
         subtitle.setWrapText(true);
         subtitle.setStyle(
@@ -4300,15 +4265,16 @@ public class Main extends Application {
             Project project = projectSelector.getValue();
             if (project == null) return;
 
-            ProjectEditState state = editStates.get(project.getId());
-            boolean fromTimeline = state != null && !state.clipLayers.isEmpty();
-
-            projectInfo.setText(
-                    project.getAssets().size() + " asset(s)   •   source size "
-                            + String.format("%.2f MB", projectSourceSizeMb(project))
-                            + "   •   duration " + projectDurationSeconds(project) + " s ("
-                            + (fromTimeline ? "from the timeline" : "estimated from the assets")
-                            + ")");
+            try {
+                RenderPlan plan = buildCompositionPlan(project);
+                projectInfo.setText(
+                        "Final composition: " + plan.summaryLine()
+                                + "   •   uses " + plan.usedAssetPaths().size()
+                                + " of " + project.getAssets().size()
+                                + " imported asset(s)");
+            } catch (RuntimeException ex) {
+                projectInfo.setText("Cannot export yet: " + ex.getMessage());
+            }
         });
 
         Label presetLabel = new Label("Export Preset");
@@ -4388,24 +4354,15 @@ public class Main extends Application {
                 return;
             }
 
-            double sourceSizeMb = projectSourceSizeMb(project);
-
-            if (project.getAssets().isEmpty() || sourceSizeMb <= 0) {
-                showAlert(
-                        "No Source Files",
-                        "This project has no readable media files to export."
-                );
-                return;
-            }
-
             try {
+                // Export the project's final composition (its timeline), not
+                // the imported assets one by one.
+                RenderPlan plan = buildCompositionPlan(project);
+
                 studio.setExportStrategy(strategyFor(selectedPreset));
 
-                ProjectExportInfo exportInfo = new ProjectExportInfo(
-                        project,
-                        projectDurationSeconds(project),
-                        sourceSizeMb
-                );
+                CompositionExportInfo exportInfo =
+                        new CompositionExportInfo(project, plan);
 
                 ExportJob job = studio.enqueueExport(project.getId(), exportInfo);
 
@@ -4635,6 +4592,13 @@ public class Main extends Application {
             return;
         }
 
+        if (!(job.getExportableProject() instanceof CompositionExportInfo composition)) {
+            showAlert("Unsupported Export",
+                    "This job was not created from a timeline composition.");
+            return;
+        }
+        final RenderPlan plan = composition.getPlan();
+
         String base = summary.fileName();
         int dot = base.lastIndexOf('.');
         if (dot > 0) base = base.substring(0, dot);
@@ -4654,49 +4618,17 @@ public class Main extends Application {
         }
 
         final File target = destination;
-        final Project exported = project;
 
-        // Read GUI/backend state here on the FX thread, write files in the background.
-        final String manifest = buildExportManifest(job, exported, summary);
-        final ProjectEditState editState = editStates.get(exported.getId());
-        final Map<String, Editor> editorSnapshot = editState == null
-                ? Map.of() : new HashMap<>(editState.editors);
-        final List<Asset> assetSnapshot = new ArrayList<>(exported.getAssets());
+        // Read GUI/backend state here on the FX thread; render in the background.
+        final String header = buildExportManifestHeader(job, project, summary, plan);
 
-        exportExecutor.submit(() -> {
-            Path tempDir = null;
-            try {
-                tempDir = Files.createTempDirectory("studio-export");
-
-                Map<String, Path> files =
-                        collectExportFiles(assetSnapshot, editorSnapshot, tempDir);
-
-                ExportPackageWriter.write(target.toPath(), manifest, files);
-
-                if (!target.isFile() || target.length() == 0) {
-                    throw new IOException("The package file was not created.");
-                }
-
-                Platform.runLater(() -> {
+        renderCompositionPackage(plan, summary.settings().resolution(), base, header, target,
+                () -> {
                     savedExports.put(job.getId(), target);
                     if (exportJobsBox != null && exportJobsBox.getScene() != null) {
                         refreshExportJobs(exportJobsBox);
                     }
-                    Alert saved = new Alert(Alert.AlertType.INFORMATION,
-                            target.getAbsolutePath() + "\n("
-                                    + formatFileSize(target.length()) + ")");
-                    saved.setTitle("Export Saved");
-                    saved.setHeaderText("Export package written");
-                    saved.showAndWait();
                 });
-
-            } catch (Exception ex) {
-                Platform.runLater(() ->
-                        showAlert("Unable to Save Export", ex.getMessage()));
-            } finally {
-                if (tempDir != null) deleteQuietly(tempDir);
-            }
-        });
     }
 
     private void deleteQuietly(Path directory) {
@@ -4708,52 +4640,124 @@ public class Main extends Application {
         }
     }
 
-    // Original media is copied as-is; edited images are rendered from
-    // the editor's decorator chain into the temp directory.
-    private Map<String, Path> collectExportFiles(
-            List<Asset> assets, Map<String, Editor> editors, Path tempDir)
-            throws IOException {
+    // ===================================================================
+    //  Final-composition export
+    //  Timeline (Composite) + edits (Decorator) -> RenderPlan -> one render
+    // ===================================================================
 
-        Map<String, Path> files = new LinkedHashMap<>();
-        int index = 1;
-
-        for (Asset asset : assets) {
-
-            Path source = Path.of(asset.getFilePath());
-
-            if (!Files.isRegularFile(source)) {
-                throw new IOException("Source file is missing: " + source);
-            }
-
-            String prefix = String.format("%02d_", index++);
-            files.put("media/" + prefix + asset.getFileName(), source);
-
-            if (mediaKey(asset).equals("IMAGE")) {
-                Editor editor = editors.get(asset.getFilePath());
-
-                if (editor != null
-                        && !editor.getCurrentMedia().getOperations().isEmpty()) {
-
-                    String name = asset.getFileName();
-                    int dot = name.lastIndexOf('.');
-                    if (dot > 0) name = name.substring(0, dot);
-
-                    String editedName = prefix + name + "_edited.png";
-                    Path edited = tempDir.resolve(editedName);
-
-                    imageRenderer.renderAndExport(
-                            editor.getCurrentMedia(), edited.toString());
-
-                    files.put("edited/" + editedName, edited);
-                }
-            }
+    // Flattens a project's timeline into the single composition to render.
+    private RenderPlan buildCompositionPlan(Project project) {
+        ProjectEditState state = editStates.get(project.getId());
+        if (state == null || state.clipLayers.isEmpty()) {
+            throw new IllegalStateException("The timeline of \"" + project.getName()
+                    + "\" is empty. Open the editor, arrange media on the timeline, "
+                    + "then export.");
         }
-
-        return files;
+        return planFor(project.getName(), state);
     }
 
-    private String buildExportManifest(
-            ExportJob job, Project project, ExportSummary summary) {
+    private RenderPlan planFor(String name, ProjectEditState state) {
+        final Map<String, Editor> editors = state.editors;
+        double volume = editorVolumeSlider == null ? 0.7 : editorVolumeSlider.getValue();
+
+        return new CompositionRenderPlanner().plan(name, state.scene,
+                asset -> {
+                    Editor editor = editors.get(asset.getFilePath());
+                    return editor == null ? null : editor.getCurrentMedia();
+                },
+                volume);
+    }
+
+    // Editor "Export" button while the timeline is active: render the
+    // arranged composition (no review gating, this is the editor's own render).
+    private void exportTimelineFromEditor() {
+        Project project = findProject(editorProjectId);
+        String name = project != null ? project.getName() : "Media Composition";
+
+        RenderPlan plan;
+        try {
+            plan = planFor(name, currentEditState());
+            if (plan.isEmpty()) {
+                throw new IllegalStateException(
+                        "The timeline is empty. Add clips to the timeline first.");
+            }
+        } catch (RuntimeException ex) {
+            showAlert("Nothing to Export", ex.getMessage());
+            return;
+        }
+
+        String base = name.replaceAll("[^A-Za-z0-9_-]+", "_");
+
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Export Final Composition");
+        chooser.setInitialFileName(base + "_composition.zip");
+        chooser.getExtensionFilters().add(
+                new FileChooser.ExtensionFilter("Export package (*.zip)", "*.zip"));
+
+        File destination = chooser.showSaveDialog(root.getScene().getWindow());
+        if (destination == null) return;
+        if (!destination.getName().toLowerCase().endsWith(".zip")) {
+            destination = new File(destination.getAbsolutePath() + ".zip");
+        }
+
+        final File target = destination;
+        final String header = "DIGITAL MEDIA STUDIO - COMPOSITION EXPORT (editor render)\n"
+                + "===========================================================\n\n"
+                + "Project: " + name + "\n"
+                + "Generated: " + java.time.LocalDateTime.now() + "\n";
+
+        editorStatus.setText("Rendering composition...");
+        renderCompositionPackage(plan,
+                new SocialExportStrategy().getSettings().resolution(),
+                base, header, target,
+                () -> editorStatus.setText("Exported composition: " + target.getName()));
+    }
+
+    // Renders the plan off the FX thread and writes the export package.
+    private void renderCompositionPackage(
+            RenderPlan plan, String resolution, String baseName,
+            String manifestHeader, File target, Runnable onSaved) {
+
+        exportExecutor.submit(() -> {
+            Path tempDir = null;
+            try {
+                tempDir = Files.createTempDirectory("studio-export");
+
+                RenderedComposition rendered = new CompositionRenderer()
+                        .render(plan, resolution, baseName, tempDir);
+
+                String manifest = manifestHeader + "\n"
+                        + plan.describe() + "\n"
+                        + rendered.report();
+
+                ExportPackageWriter.write(target.toPath(), manifest, rendered.files());
+
+                if (!target.isFile() || target.length() == 0) {
+                    throw new IOException("The package file was not created.");
+                }
+
+                Platform.runLater(() -> {
+                    onSaved.run();
+                    Alert saved = new Alert(Alert.AlertType.INFORMATION,
+                            target.getAbsolutePath() + "\n("
+                                    + formatFileSize(target.length()) + ")\n\n"
+                                    + plan.summaryLine());
+                    saved.setTitle("Export Saved");
+                    saved.setHeaderText("Final composition exported");
+                    saved.showAndWait();
+                });
+
+            } catch (Exception ex) {
+                Platform.runLater(() -> showAlert("Unable to Save Export",
+                        ex.getMessage() == null ? ex.toString() : ex.getMessage()));
+            } finally {
+                if (tempDir != null) deleteQuietly(tempDir);
+            }
+        });
+    }
+
+    private String buildExportManifestHeader(
+            ExportJob job, Project project, ExportSummary summary, RenderPlan plan) {
 
         StringBuilder sb = new StringBuilder();
         var settings = summary.settings();
@@ -4781,50 +4785,16 @@ public class Main extends Application {
         sb.append("Duration: ").append(summary.durationSeconds()).append(" s\n");
         sb.append("Generated: ").append(java.time.LocalDateTime.now()).append("\n\n");
 
-        sb.append("Assets:\n");
+        Set<String> onTimeline = plan.usedAssetPaths();
+        sb.append("Imported assets (only those placed on the timeline are exported):\n");
         for (Asset asset : project.getAssets()) {
+            boolean used = onTimeline.contains(asset.getFilePath());
             sb.append("  - ").append(asset.getFileName())
                     .append(" (").append(asset.getFileType()).append(", ")
                     .append(new File(asset.getFilePath()).length()).append(" bytes) ")
-                    .append(asset.extractMetadata()).append('\n');
+                    .append(used ? "[in the composition]" : "[not on the timeline - not exported]")
+                    .append('\n');
         }
-
-        ProjectEditState state = editStates.get(project.getId());
-
-        sb.append("\nTimeline:\n");
-        if (state == null || state.clipLayers.isEmpty()) {
-            sb.append("  (no clips arranged)\n");
-        } else {
-            state.clipLayers.entrySet().stream()
-                    .sorted(java.util.Comparator.comparingDouble(
-                            en -> en.getKey().getStartTime()))
-                    .forEach(en -> sb.append(String.format(
-                            "  - [%s] %s  %.1fs - %.1fs  (%s)%n",
-                            en.getValue().getName(),
-                            en.getKey().getName(),
-                            en.getKey().getStartTime(),
-                            en.getKey().getEndTime(),
-                            en.getKey().getAsset().getFileName())));
-        }
-
-        sb.append("\nEdits applied:\n");
-        boolean anyEdits = false;
-        if (state != null) {
-            for (Map.Entry<String, Editor> en : state.editors.entrySet()) {
-                var log = en.getValue().getHistory().getHistoryLog();
-                if (log.isEmpty()) continue;
-                anyEdits = true;
-                sb.append("  ").append(new File(en.getKey()).getName()).append(":\n");
-                for (String line : log) {
-                    sb.append("    ").append(line).append('\n');
-                }
-            }
-        }
-        if (!anyEdits) sb.append("  (none)\n");
-
-        sb.append("\nNote: this is a simulated render. media/ holds copies of the ")
-                .append("original source files; edited/ holds rendered copies of ")
-                .append("edited images. The original files were not modified.\n");
 
         return sb.toString();
     }
