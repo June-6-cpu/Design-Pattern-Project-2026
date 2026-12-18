@@ -9,9 +9,15 @@ import javafx.scene.control.*;
 import javafx.scene.layout.*;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
+import javafx.scene.media.Media;
+import javafx.scene.media.MediaPlayer;
+import javafx.scene.media.MediaView;
+import javafx.scene.control.Slider;
 import javafx.stage.Stage;
 import javafx.stage.FileChooser;
 import javafx.scene.layout.Region;
+import javafx.scene.layout.Pane;
+import javafx.scene.control.Tooltip;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -22,6 +28,38 @@ import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
 import javafx.util.Duration;
 import javafx.scene.control.ProgressBar;
+
+import com.digitalmedia.studio.DigitalMediaStudio;
+import com.digitalmedia.model.Role;
+import com.digitalmedia.model.User;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import javax.imageio.ImageIO;
+
+import com.digitalmedia.Command.Editor;
+import com.digitalmedia.Command.CropCommand;
+import com.digitalmedia.Command.RotateCommand;
+import com.digitalmedia.Command.ApplyEffectCommand;
+import com.digitalmedia.Command.AddTextCommand;
+import com.digitalmedia.Decorator.OriginalMedia;
+import com.digitalmedia.Decorator.Rendering.ImageRenderer;
+
+import com.digitalmedia.assets.Asset;
+import com.digitalmedia.importers.ImageImporter;
+import com.digitalmedia.importers.VideoImporter;
+import com.digitalmedia.importers.AudioImporter;
+import com.digitalmedia.importers.TextImporter;
+
+import com.digitalmedia.composition.CompositionManager;
+import com.digitalmedia.composition.Track;
+import com.digitalmedia.composition.Layer;
+import com.digitalmedia.composition.Clip;
+
+import java.util.LinkedHashMap;
+
 
 public class Main extends Application {
 
@@ -40,6 +78,46 @@ public class Main extends Application {
     private final List<VBox> reviewsListCards = new ArrayList<>();
     private final List<UserItem> userList = new ArrayList<>();
     private final List<ExportJobItem> exportJobs = new ArrayList<>();
+    private final DigitalMediaStudio studio = new DigitalMediaStudio();
+    private Editor activeEditor;
+    private ImageView editorPreview;
+    private MediaView editorVideoPreview;
+    private MediaPlayer activeMediaPlayer;
+    // Timeline-driven preview players are separate from the standalone media player.
+    private MediaPlayer timelineVideoPlayer;
+    private MediaPlayer timelineAudioPlayer;
+    private Clip timelineVideoClip;
+    private Clip timelineAudioClip;
+    private boolean timelineIsPlaying;
+    private Timeline timelinePlaybackClock;
+    private Slider timelinePlayheadSlider;
+    private Label timelinePlayheadLabel;
+    private StackPane editorPreviewPane;
+    private Button sharedPlayButton;
+    private Button sharedPauseButton;
+    private Button sharedStopButton;
+    private boolean timelineMode;
+    private TreeView<String> compositionTree;
+    private final Map<Clip, TreeItem<String>> compositionTreeClipItems = new LinkedHashMap<>();
+    private boolean syncingTreeAndTimeline;
+    private Label editorAudioPreviewLabel;
+    private Slider editorSeekSlider;
+    private Slider editorVolumeSlider;
+    private Label volumeLabel;
+    private Label editorStatus;
+    private final ImageRenderer imageRenderer = new ImageRenderer();
+    private File currentImageFile;
+    // Composite Pattern: editor timeline
+    private CompositionManager compositionManager;
+    private com.digitalmedia.composition.Scene editorScene;
+
+    private final Map<String, Layer> timelineLayers = new LinkedHashMap<>();
+    private final Map<Clip, Layer> timelineClipLayers = new LinkedHashMap<>();
+
+    private VBox timelineContainer;
+    private HBox timelineTransport;
+    private ComboBox<AssetItem> timelineMediaSelector;
+    private ComboBox<Clip> timelineClipSelector;
 
     @Override
     public void start(Stage stage) {
@@ -121,6 +199,7 @@ public class Main extends Application {
     }
 
     private static class ProjectItem {
+        String id;
         String name;
         String description;
         String type;
@@ -133,6 +212,12 @@ public class Main extends Application {
 
         ProjectItem(String name, String description, String type,
                     String status, String owner, String color) {
+            this(null, name, description, type, status, owner, color);
+        }
+
+        ProjectItem(String id, String name, String description, String type,
+                    String status, String owner, String color) {
+            this.id = id;
             this.name = name;
             this.description = description;
             this.type = type;
@@ -537,7 +622,21 @@ public class Main extends Application {
         VBox pageContent = new VBox(25);
         pageContent.setPadding(new Insets(30));
 
-        initializeSampleProjects();
+        // Load projects from the backend
+        projectList.clear();
+
+        for (var project : studio.getAllProjects()) {
+
+            projectList.add(new ProjectItem(
+                    project.getId(),
+                    project.getName(),
+                    project.getDescription(),
+                    "VIDEO",
+                    "In Progress",
+                    project.getOwner().getName(),
+                    ACCENT
+            ));
+        }
 
         // Page heading
         Label title = new Label("My Projects");
@@ -1179,21 +1278,75 @@ public class Main extends Application {
         );
 
         addCollaboratorButton.setOnAction(e -> {
+
             String name = collaboratorInput.getText().trim();
 
             if (name.isEmpty()) {
+                showAlert("Missing Collaborator", "Enter a collaborator name.");
                 return;
             }
 
-            if (project.collaborators.contains(name)) {
+            // Find the collaborator in registered accounts
+            User collaboratorUser = studio.getAllUsers().stream()
+                    .filter(user -> user.getName().equalsIgnoreCase(name))
+                    .findFirst()
+                    .orElse(null);
+
+            if (collaboratorUser == null) {
+                showAlert(
+                        "User Not Found",
+                        "Register this user in Accounts before assigning them."
+                );
                 return;
             }
 
-            project.collaborators.add(name);
-            project.collaboratorRoles.put(name, roleSelector.getValue());
-            collaboratorInput.clear();
-            refreshCollaboratorList(project, collaboratorList);
+            // Ensure the selected role matches the registered account's role
+            Role selectedRole = Role.valueOf(
+                    roleSelector.getValue().toUpperCase()
+            );
 
+            if (collaboratorUser.getRole() != selectedRole) {
+                showAlert(
+                        "Role Mismatch",
+                        "This user's registered role is "
+                                + collaboratorUser.getRole()
+                                + ". Select that role instead."
+                );
+                return;
+            }
+
+            // Find the project owner
+            User projectOwner = studio.getAllUsers().stream()
+                    .filter(user -> user.getName().equalsIgnoreCase(project.owner))
+                    .findFirst()
+                    .orElse(null);
+
+            if (projectOwner == null) {
+                showAlert("Owner Not Found", "The project owner account could not be found.");
+                return;
+            }
+
+            try {
+                // Assign collaborator through the backend
+                studio.assignCollaborator(
+                        project.id,
+                        projectOwner.getId(),
+                        collaboratorUser.getId()
+                );
+
+                project.collaborators.add(collaboratorUser.getName());
+                project.collaboratorRoles.put(
+                        collaboratorUser.getName(),
+                        collaboratorUser.getRole().name().substring(0, 1)
+                                + collaboratorUser.getRole().name().substring(1).toLowerCase()
+                );
+
+                collaboratorInput.clear();
+                refreshCollaboratorList(project, collaboratorList);
+
+            } catch (RuntimeException ex) {
+                showAlert("Unable to Assign Collaborator", ex.getMessage());
+            }
         });
 
         HBox collaboratorInputRow = new HBox(
@@ -1263,31 +1416,55 @@ public class Main extends Application {
 
         Button addAssetButton = actionButton("+ Add Asset");
 
+
         addAssetButton.setOnAction(e -> {
 
             AssetItem selectedAsset = assetSelector.getValue();
 
             if (selectedAsset == null) {
+                showAlert("No Asset Selected", "Select an asset to add.");
+                return;
+            }
+
+            if (selectedAsset.path == null || selectedAsset.path.isBlank()) {
+                showAlert(
+                        "Sample Asset",
+                        "This is a sample item. Import a real media file first."
+                );
                 return;
             }
 
             if (project.assets.contains(selectedAsset)) {
-                Alert alert = new Alert(Alert.AlertType.INFORMATION);
-                alert.setTitle("Asset Already Added");
-                alert.setHeaderText(null);
-                alert.setContentText(
+                showAlert(
+                        "Asset Already Added",
                         "This asset is already assigned to the project."
                 );
-                alert.showAndWait();
                 return;
             }
 
-            project.assets.add(selectedAsset);
+            try {
+                User projectOwner = studio.getAllUsers().stream()
+                        .filter(user -> user.getName().equalsIgnoreCase(project.owner))
+                        .findFirst()
+                        .orElseThrow(() ->
+                                new IllegalStateException("Project owner account not found."));
 
-            refreshProjectAssetList(project, projectAssetList);
+                // Import and attach the asset through the backend
+                studio.importAsset(
+                        project.id,
+                        projectOwner.getId(),
+                        selectedAsset.path
+                );
 
-            assetSelector.setValue(null);
+                project.assets.add(selectedAsset);
+                refreshProjectAssetList(project, projectAssetList);
+                assetSelector.setValue(null);
+
+            } catch (RuntimeException ex) {
+                showAlert("Unable to Import Asset", ex.getMessage());
+            }
         });
+
 
         HBox assetInputRow = new HBox(10, assetSelector, addAssetButton);
         assetInputRow.setAlignment(Pos.CENTER_LEFT);
@@ -1384,84 +1561,116 @@ public class Main extends Application {
         }
     }
 
+
+
     private void refreshCollaboratorList(
             ProjectItem project, VBox collaboratorList) {
 
         collaboratorList.getChildren().clear();
 
-        if (project.collaborators.isEmpty()) {
-            Label emptyLabel = new Label("No collaborators added yet.");
-            emptyLabel.setStyle("-fx-text-fill: " + MUTED + ";");
+        try {
+            User projectOwner = studio.getAllUsers().stream()
+                    .filter(user -> user.getName().equalsIgnoreCase(project.owner))
+                    .findFirst()
+                    .orElseThrow(() ->
+                            new IllegalStateException("Project owner account not found."));
 
-            collaboratorList.getChildren().add(emptyLabel);
-            return;
-        }
-
-        for (String collaborator : project.collaborators) {
-
-            Label nameLabel = new Label(collaborator);
-            nameLabel.setStyle(
-                    "-fx-text-fill: " + TEXT + ";" +
-                            "-fx-font-size: 13px;"
+            // Always reload collaborators from the backend
+            var backendProject = studio.getProject(
+                    project.id,
+                    projectOwner.getId()
             );
 
-            ComboBox<String> roleSelector = new ComboBox<>();
-            roleSelector.getItems().addAll(
-                    "Creator",
-                    "Reviewer",
-                    "Publisher"
-            );
+            project.collaborators.clear();
+            project.collaboratorRoles.clear();
 
-            roleSelector.setValue(
-                    project.collaboratorRoles.getOrDefault(
-                            collaborator, "Creator"
-                    )
-            );
+            for (User user : backendProject.getCollaborators()) {
+                project.collaborators.add(user.getName());
 
-            roleSelector.setStyle(
-                    "-fx-background-color: #242837;" +
-                            "-fx-text-fill: " + TEXT + ";"
-            );
+                String role = user.getRole().name();
+                role = role.substring(0, 1)
+                        + role.substring(1).toLowerCase();
 
-            roleSelector.setOnAction(e -> {
-                project.collaboratorRoles.put(
-                        collaborator,
-                        roleSelector.getValue()
+                project.collaboratorRoles.put(user.getName(), role);
+            }
+
+            if (project.collaborators.isEmpty()) {
+                Label emptyLabel = new Label("No collaborators added yet.");
+                emptyLabel.setStyle("-fx-text-fill: " + MUTED + ";");
+                collaboratorList.getChildren().add(emptyLabel);
+                return;
+            }
+
+            for (String collaborator : project.collaborators) {
+
+                Label nameLabel = new Label(collaborator);
+                nameLabel.setStyle(
+                        "-fx-text-fill: " + TEXT + ";" +
+                                "-fx-font-size: 13px;"
                 );
-            });
 
-            Button removeButton = new Button("Remove");
-            removeButton.setStyle(
-                    "-fx-background-color: #3A2630;" +
-                            "-fx-text-fill: #E58A9A;" +
-                            "-fx-background-radius: 6;" +
-                            "-fx-cursor: hand;"
-            );
+                Label roleLabel = new Label(
+                        project.collaboratorRoles.get(collaborator)
+                );
+                roleLabel.setStyle(
+                        "-fx-text-fill: " + MUTED + ";" +
+                                "-fx-font-size: 12px;"
+                );
 
-            removeButton.setOnAction(e -> {
-                project.collaborators.remove(collaborator);
-                project.collaboratorRoles.remove(collaborator);
+                Button removeButton = new Button("Remove");
+                removeButton.setStyle(
+                        "-fx-background-color: #3A2630;" +
+                                "-fx-text-fill: #E58A9A;" +
+                                "-fx-background-radius: 6;" +
+                                "-fx-cursor: hand;"
+                );
 
-                refreshCollaboratorList(project, collaboratorList);
-            });
+                removeButton.setOnAction(e -> {
+                    try {
+                        User collaboratorUser = studio.getAllUsers().stream()
+                                .filter(user ->
+                                        user.getName().equalsIgnoreCase(collaborator))
+                                .findFirst()
+                                .orElseThrow(() ->
+                                        new IllegalStateException(
+                                                "Collaborator account not found."
+                                        ));
 
-            Region spacer = new Region();
-            HBox.setHgrow(spacer, Priority.ALWAYS);
+                        studio.removeCollaborator(
+                                project.id,
+                                projectOwner.getId(),
+                                collaboratorUser.getId()
+                        );
 
-            HBox collaboratorRow = new HBox(
-                    10, nameLabel, spacer, roleSelector, removeButton
-            );
+                        refreshCollaboratorList(project, collaboratorList);
 
-            collaboratorRow.setAlignment(Pos.CENTER_LEFT);
-            collaboratorRow.setPadding(new Insets(10));
-            collaboratorRow.setStyle(
-                    "-fx-background-color: #242837;" +
-                            "-fx-background-radius: 8;"
-            );
+                    } catch (RuntimeException ex) {
+                        showAlert("Unable to Remove Collaborator", ex.getMessage());
+                    }
+                });
 
-            collaboratorList.getChildren().add(collaboratorRow);
+                Region spacer = new Region();
+                HBox.setHgrow(spacer, Priority.ALWAYS);
+
+                HBox collaboratorRow = new HBox(
+                        10, nameLabel, spacer, roleLabel, removeButton
+                );
+
+                collaboratorRow.setAlignment(Pos.CENTER_LEFT);
+                collaboratorRow.setPadding(new Insets(10));
+                collaboratorRow.setStyle(
+                        "-fx-background-color: #242837;" +
+                                "-fx-background-radius: 8;"
+                );
+
+                collaboratorList.getChildren().add(collaboratorRow);
+            }
+
+        } catch (RuntimeException ex) {
+            showAlert("Unable to Load Collaborators", ex.getMessage());
         }
     }
+
 
 
     private void showNewProjectDialog() {
@@ -1534,19 +1743,46 @@ public class Main extends Application {
             String description = details.length > 1
                     ? details[1] : "";
 
-            projectList.add(new ProjectItem(
-                    name,
-                    description.isEmpty()
-                            ? "No description provided." : description,
-                    "VIDEO",
-                    "In Progress",
-                    "Creator",
-                    ACCENT
-            ));
+            // Find a registered Creator to own the project
+            User owner = studio.getAllUsers().stream()
+                    .filter(user -> user.getRole() == Role.CREATOR)
+                    .findFirst()
+                    .orElse(null);
 
-            showProjects();
+            if (owner == null) {
+                showAlert(
+                        "No Creator Account",
+                        "Register a user with the Creator role before creating a project."
+                );
+                return;
+            }
+
+            try {
+                // Create the project through the backend
+                var createdProject = studio.createProject(
+                        owner.getId(),
+                        name,
+                        description
+                );
+
+                // Add it to the GUI list
+                projectList.add(new ProjectItem(
+                        createdProject.getName(),
+                        createdProject.getDescription(),
+                        "VIDEO",
+                        "In Progress",
+                        owner.getName(),
+                        ACCENT
+                ));
+
+                showProjects();
+
+            } catch (RuntimeException ex) {
+                showAlert("Unable to Create Project", ex.getMessage());
+            }
         });
     }
+
 
     private void showUserAccounts() {
 
@@ -1569,30 +1805,19 @@ public class Main extends Application {
 
         VBox usersList = new VBox(10);
 
-        // Add sample users only if the list is empty
-        if (userList.isEmpty()) {
-            userList.add(new UserItem(
-                    "Sara", "sara@example.com", "Creator"
-            ));
-            userList.add(new UserItem(
-                    "Alex Morgan", "alex@example.com", "Reviewer"
-            ));
-            userList.add(new UserItem(
-                    "Jordan Lee", "jordan@example.com", "Publisher"
-            ));
-        }
+        // Retrieve registered users from the backend
+        List<User> users = studio.getAllUsers();
 
-        // Display users
-        for (UserItem user : userList) {
+        for (User user : users) {
 
-            Label nameLabel = new Label(user.name);
+            Label nameLabel = new Label(user.getName());
             nameLabel.setStyle(
                     "-fx-text-fill: " + TEXT + ";" +
                             "-fx-font-size: 14px;" +
                             "-fx-font-weight: bold;"
             );
 
-            Label emailLabel = new Label(user.email);
+            Label emailLabel = new Label(user.getEmail());
             emailLabel.setStyle("-fx-text-fill: " + MUTED + ";");
 
             ComboBox<String> roleSelector = new ComboBox<>();
@@ -1602,10 +1827,19 @@ public class Main extends Application {
                     "Publisher"
             );
 
-            roleSelector.setValue(user.role);
+            String currentRole = user.getRole().name();
+            roleSelector.setValue(
+                    currentRole.substring(0, 1) +
+                            currentRole.substring(1).toLowerCase()
+            );
 
+            // Update the actual backend user role
             roleSelector.setOnAction(e -> {
-                user.role = roleSelector.getValue();
+                Role newRole = Role.valueOf(
+                        roleSelector.getValue().toUpperCase()
+                );
+
+                studio.updateUserRole(user.getId(), newRole);
             });
 
             VBox userInfo = new VBox(5, nameLabel, emailLabel);
@@ -1627,6 +1861,12 @@ public class Main extends Application {
             usersList.getChildren().add(userRow);
         }
 
+        if (users.isEmpty()) {
+            Label emptyMessage = new Label("No registered users yet.");
+            emptyMessage.setStyle("-fx-text-fill: " + MUTED + ";");
+            usersList.getChildren().add(emptyMessage);
+        }
+
         VBox accountsCard = new VBox(15, usersList);
         accountsCard.setPadding(new Insets(22));
         accountsCard.setStyle(cardStyle());
@@ -1638,6 +1878,7 @@ public class Main extends Application {
                 accountsCard
         );
     }
+
 
     private void showAddUserDialog() {
 
@@ -1699,17 +1940,18 @@ public class Main extends Application {
                     return;
                 }
 
-                for (UserItem user : userList) {
-                    if (user.email.equalsIgnoreCase(email)) {
-                        showAlert("Duplicate Email",
-                                "An account with this email already exists.");
-                        return;
-                    }
+                try {
+                    studio.registerUser(
+                            name,
+                            email,
+                            Role.valueOf(role.toUpperCase())
+                    );
+
+                    showUserAccounts();
+
+                } catch (IllegalArgumentException ex) {
+                    showAlert("Unable to Add User", ex.getMessage());
                 }
-
-                userList.add(new UserItem(name, email, role));
-
-                showUserAccounts();
             }
         });
     }
@@ -2121,26 +2363,6 @@ public class Main extends Application {
         mediaGrid.setHgap(20);
         mediaGrid.setVgap(20);
 
-        // Sample assets (added only once)
-        if (assetList.isEmpty()) {
-
-            assetList.add(new AssetItem(
-                    "Summer Beach.jpg", "IMAGE", "2.4 MB", ""
-            ));
-
-            assetList.add(new AssetItem(
-                    "Travel Vlog.mp4", "VIDEO", "145 MB", ""
-            ));
-
-            assetList.add(new AssetItem(
-                    "Background Music.mp3", "AUDIO", "8.6 MB", ""
-            ));
-
-            assetList.add(new AssetItem(
-                    "Video Script.txt", "TEXT", "12 KB", ""
-            ));
-        }
-
         // Create cards from the shared asset list
         List<VBox> assetCards = new ArrayList<>();
 
@@ -2199,6 +2421,21 @@ public class Main extends Application {
                         row++;
                     }
                 }
+            }
+
+            if (mediaGrid.getChildren().isEmpty()) {
+                Label emptyMessage = new Label(
+                        assetList.isEmpty()
+                                ? "Your Media Library is empty. Click + Import Media to get started."
+                                : "No media matches your search or selected filter."
+                );
+
+                emptyMessage.setStyle(
+                        "-fx-text-fill: " + MUTED + ";" +
+                                "-fx-font-size: 14px;"
+                );
+
+                mediaGrid.add(emptyMessage, 0, 0, 3, 1);
             }
         };
 
@@ -2416,15 +2653,11 @@ public class Main extends Application {
             return "IMAGE";
         }
 
-        if (name.endsWith(".mp4") ||
-                name.endsWith(".mov") ||
-                name.endsWith(".avi")) {
+        if (name.endsWith(".mp4")) {
             return "VIDEO";
         }
 
-        if (name.endsWith(".mp3") ||
-                name.endsWith(".wav") ||
-                name.endsWith(".aac")) {
+        if (name.endsWith(".wav")) {
             return "AUDIO";
         }
 
@@ -2452,256 +2685,1526 @@ public class Main extends Application {
     }
 
 
-    private void showEditor() {
-        content.getChildren().clear();
 
-        // Page heading
+    private void showEditor() {
+        stopActiveMediaPlayer();
+        content.getChildren().clear();
+        activeEditor = null;
+        currentImageFile = null;
+
         Label title = new Label("Editor");
-        title.setStyle(
-                "-fx-text-fill: " + TEXT + ";" +
-                        "-fx-font-size: 26px;" +
-                        "-fx-font-weight: bold;"
-        );
+        title.setStyle("-fx-text-fill: " + TEXT + "; -fx-font-size: 26px; -fx-font-weight: bold;");
 
         Label subtitle = new Label(
-                "Edit your media, arrange clips, and create your composition."
+                "Choose Photo, Video, or Audio to preview and work with your media."
         );
         subtitle.setStyle("-fx-text-fill: " + MUTED + ";");
 
-        VBox heading = new VBox(8, title, subtitle);
-        heading.setMinHeight(Region.USE_PREF_SIZE);
+        editorStatus = new Label("Choose a media type and select an imported file.");
+        editorStatus.setStyle("-fx-text-fill: " + MUTED + ";");
 
+        editorPreview = new ImageView();
+        editorPreview.setPreserveRatio(true);
+        editorPreview.setFitWidth(750);
+        editorPreview.setFitHeight(430);
 
-        HBox editorToolbar = new HBox(12);
-        editorToolbar.setAlignment(Pos.CENTER_LEFT);
-        editorToolbar.setPadding(new Insets(12, 16, 12, 16));
-        editorToolbar.setStyle(
-                "-fx-background-color: " + PANEL + ";" +
-                        "-fx-background-radius: 10px;"
-        );
+        editorVideoPreview = new MediaView();
+        editorVideoPreview.setPreserveRatio(true);
+        editorVideoPreview.setFitWidth(750);
+        editorVideoPreview.setFitHeight(430);
 
-        Label projectName = new Label("Summer Campaign");
-        projectName.setStyle(
+        editorAudioPreviewLabel = new Label("Select a WAV file to play audio.");
+        editorAudioPreviewLabel.setStyle(
                 "-fx-text-fill: " + TEXT + ";" +
-                        "-fx-font-size: 13px;" +
+                        "-fx-font-size: 20px;" +
                         "-fx-font-weight: bold;"
         );
 
-        Button undoButton = createEditorToolButton("↶  Undo");
-        Button redoButton = createEditorToolButton("↷  Redo");
-
-        Region toolbarSpacer = new Region();
-        HBox.setHgrow(toolbarSpacer, Priority.ALWAYS);
-
-        Button playButton = createEditorToolButton("▶  Play");
-
-        Label durationLabel = new Label("00:00 / 00:30");
-        durationLabel.setStyle(
-                "-fx-text-fill: " + MUTED + ";" +
-                        "-fx-font-size: 12px;"
-        );
-
-        editorToolbar.getChildren().addAll(
-                projectName,
-                undoButton,
-                redoButton,
-                toolbarSpacer,
-                playButton,
-                durationLabel
-        );
-
-
-        // Main editing workspace
-        VBox editorWorkspace = new VBox(15);
-        editorWorkspace.setPadding(new Insets(15));
-        editorWorkspace.setStyle(
-                "-fx-background-color: " + PANEL + ";" +
-                        "-fx-background-radius: 14px;"
-        );
-        editorWorkspace.setStyle(
-                "-fx-background-color: " + PANEL + ";" +
-                        "-fx-background-radius: 14px;"
-        );
-        editorWorkspace.setMinHeight(Region.USE_PREF_SIZE);
-        editorWorkspace.setMaxWidth(Double.MAX_VALUE);
-
-        // Preview area
-        VBox previewArea = new VBox(12);
-        previewArea.setAlignment(Pos.CENTER);
-        previewArea.setStyle(
+        StackPane previewPane = new StackPane(editorPreview);
+        editorPreviewPane = previewPane;
+        previewPane.setMinHeight(450);
+        previewPane.setStyle(
                 "-fx-background-color: #10121A;" +
                         "-fx-background-radius: 10px;"
         );
-        previewArea.setMinHeight(280);
 
-        Label previewIcon = new Label("▶");
-        previewIcon.setStyle(
-                "-fx-text-fill: " + ACCENT + ";" +
-                        "-fx-font-size: 48px;"
+        ComboBox<String> mediaModeSelector = new ComboBox<>();
+        mediaModeSelector.getItems().addAll("Photo", "Video", "Audio");
+        mediaModeSelector.setValue("Photo");
+        mediaModeSelector.setPromptText("Media type");
+
+        ComboBox<AssetItem> mediaSelector = new ComboBox<>();
+        mediaSelector.setMaxWidth(300);
+        mediaSelector.setConverter(new javafx.util.StringConverter<>() {
+            @Override
+            public String toString(AssetItem asset) {
+                return asset == null ? "" : asset.name;
+            }
+
+            @Override
+            public AssetItem fromString(String value) {
+                return null;
+            }
+        });
+
+        Button loadButton = createEditorToolButton("Load Selected Media");
+        Button cropButton = createEditorToolButton("Crop");
+        Button rotateButton = createEditorToolButton("Rotate 90°");
+        Button effectButton = createEditorToolButton("Grayscale");
+        Button textButton = createEditorToolButton("Text Overlay");
+        Button undoButton = createEditorToolButton("Undo");
+        Button redoButton = createEditorToolButton("Redo");
+        Button saveButton = createEditorToolButton("Export");
+
+        sharedPlayButton = createEditorToolButton("Play");
+        sharedPauseButton = createEditorToolButton("Pause");
+        sharedStopButton = createEditorToolButton("Return to beginning");
+
+        sharedPlayButton.setDisable(true);
+        sharedPauseButton.setDisable(true);
+        sharedStopButton.setDisable(true);
+
+        sharedPlayButton.setText("\u25B6");   // Play ▶
+        sharedPauseButton.setText("||");      // Pause
+        sharedStopButton.setText("\u21B6");   // Return to beginning ↶
+
+        sharedPlayButton.setPrefWidth(38);
+        sharedPauseButton.setPrefWidth(38);
+        sharedStopButton.setPrefWidth(38);
+
+        sharedPlayButton.setTooltip(new Tooltip("Play"));
+        sharedPauseButton.setTooltip(new Tooltip("Pause"));
+        sharedStopButton.setTooltip(new Tooltip("Return to beginning"));
+
+        editorSeekSlider = new Slider(0, 1, 0);
+        editorSeekSlider.setPrefWidth(420);
+        editorSeekSlider.setDisable(true);
+
+        editorVolumeSlider = new Slider(0, 1, 0.7);
+        editorVolumeSlider.setPrefWidth(120);
+
+        volumeLabel = new Label("\uD83D\uDD0A");
+        volumeLabel.setStyle("-fx-font-size: 18px;");
+        volumeLabel.setMinWidth(Region.USE_PREF_SIZE);
+        volumeLabel.setPrefWidth(28);
+        volumeLabel.setTooltip(new Tooltip("Volume"));
+
+        VBox imageTools = new VBox(
+                12, new Label("PHOTO EDITING"),
+                cropButton, rotateButton, effectButton, textButton
         );
-
-        Label previewText = new Label("Media Preview");
-        previewText.setStyle(
-                "-fx-text-fill: " + TEXT + ";" +
-                        "-fx-font-size: 18px;" +
-                        "-fx-font-weight: bold;"
-        );
-
-        Label previewHint = new Label(
-                "Select a clip from your timeline to preview it here."
-        );
-        previewHint.setStyle("-fx-text-fill: " + MUTED + ";");
-
-        previewArea.getChildren().addAll(
-                previewIcon, previewText, previewHint
-        );
-
-
-        // Editing tools panel
-        VBox toolsPanel = new VBox(15);
-        toolsPanel.setPadding(new Insets(18));
-        toolsPanel.setPrefWidth(200);
-        toolsPanel.setStyle(
+        imageTools.setPadding(new Insets(18));
+        imageTools.setMinWidth(230);
+        imageTools.setPrefWidth(250);
+        imageTools.setMaxWidth(250);
+        imageTools.setStyle(
                 "-fx-background-color: #191C28;" +
                         "-fx-background-radius: 10px;"
         );
 
-        Label toolsTitle = new Label("Editing Tools");
-        toolsTitle.setStyle(
-                "-fx-text-fill: " + TEXT + ";" +
-                        "-fx-font-size: 16px;" +
-                        "-fx-font-weight: bold;"
+        VBox mediaTools = new VBox(
+                12,
+                new Label("MEDIA PLAYBACK"),
+                new Label("MP4 video and WAV audio are supported.")
         );
-
-        Label transformLabel = new Label("TRANSFORM");
-        transformLabel.setStyle(
-                "-fx-text-fill: " + MUTED + ";" +
-                        "-fx-font-size: 10px;" +
-                        "-fx-font-weight: bold;"
+        mediaTools.setPadding(new Insets(18));
+        mediaTools.setPrefWidth(200);
+        mediaTools.setStyle(
+                "-fx-background-color: #191C28;" +
+                        "-fx-background-radius: 10px;"
         );
+        mediaTools.setVisible(false);
+        mediaTools.setManaged(false);
 
-        Button cropButton = createEditorToolButton("Crop");
-        Button rotateButton = createEditorToolButton("Rotate");
+        for (VBox panel : List.of(imageTools, mediaTools)) {
+            for (javafx.scene.Node node : panel.getChildren()) {
+                if (node instanceof Label label) {
+                    label.setStyle(
+                            "-fx-text-fill: " + MUTED + ";" +
+                                    "-fx-font-weight: bold;"
+                    );
+                }
+            }
+        }
 
-        Label audioLabel = new Label("AUDIO");
-        audioLabel.setStyle(
-                "-fx-text-fill: " + MUTED + ";" +
-                        "-fx-font-size: 10px;" +
-                        "-fx-font-weight: bold;"
+        mediaTools.setMinWidth(230);
+        mediaTools.setPrefWidth(250);
+        mediaTools.setMaxWidth(250);
+
+        Runnable refreshAssetChoices = () -> {
+            String selectedMode = mediaModeSelector.getValue();
+            String requiredType = "Photo".equals(selectedMode) ? "IMAGE"
+                    : "Video".equals(selectedMode) ? "VIDEO" : "AUDIO";
+
+            mediaSelector.getItems().setAll(
+                    assetList.stream()
+                            .filter(asset -> requiredType.equalsIgnoreCase(asset.type))
+                            .filter(asset -> asset.path != null && !asset.path.isBlank())
+                            .filter(asset -> new File(asset.path).isFile())
+                            .filter(asset -> {
+                                String lower = asset.path.toLowerCase();
+                                if ("VIDEO".equals(requiredType)) return lower.endsWith(".mp4");
+                                if ("AUDIO".equals(requiredType)) return lower.endsWith(".wav");
+                                return lower.endsWith(".png") || lower.endsWith(".jpg")
+                                        || lower.endsWith(".jpeg") || lower.endsWith(".gif");
+                            })
+                            .toList()
+            );
+            mediaSelector.setValue(null);
+            mediaSelector.setPromptText("Select imported " + selectedMode.toLowerCase());
+        };
+
+        mediaModeSelector.setOnAction(e -> {
+            stopActiveMediaPlayer();
+            timelineMode = false;
+            setSharedPlaybackEnabled(false);
+            activeEditor = null;
+            editorPreview.setImage(null);
+            previewPane.getChildren().clear();
+            previewPane.getChildren().add(editorPreview);
+
+            boolean photoMode = "Photo".equals(mediaModeSelector.getValue());
+
+            imageTools.setVisible(photoMode);
+            imageTools.setManaged(photoMode);
+
+            mediaTools.setVisible(!photoMode);
+            mediaTools.setManaged(!photoMode);
+
+            timelineTransport.setVisible(!photoMode);
+            timelineTransport.setManaged(!photoMode);
+
+            refreshAssetChoices.run();
+            editorStatus.setText("Select an imported " +
+                    mediaModeSelector.getValue().toLowerCase() + " file.");
+        });
+
+        refreshAssetChoices.run();
+
+        loadButton.setOnAction(e -> {
+            AssetItem selectedAsset = mediaSelector.getValue();
+            if (selectedAsset == null) {
+                showAlert("No Media Selected",
+                        "Import a supported file through Media Library, then select it here.");
+                return;
+            }
+
+            File selectedFile = new File(selectedAsset.path);
+            if (!selectedFile.isFile()) {
+                showAlert("File Not Found", "The selected media file could not be found.");
+                return;
+            }
+
+            String selectedMode = mediaModeSelector.getValue();
+            timelineMode = false;
+
+            if ("Photo".equals(selectedMode)) {
+                try {
+                    stopActiveMediaPlayer();
+                    activeEditor = new Editor(
+                            new OriginalMedia(selectedFile.toPath(), "IMAGE")
+                    );
+                    currentImageFile = selectedFile;
+                    previewPane.getChildren().setAll(editorPreview);
+                    refreshEditorPreview();
+                    editorStatus.setText("Editing photo: " + selectedAsset.name);
+                } catch (Exception ex) {
+                    showAlert("Unable to Load Photo", ex.getMessage());
+                }
+                return;
+            }
+
+            try {
+                stopActiveMediaPlayer();
+
+                Media media = new Media(selectedFile.toURI().toString());
+                MediaPlayer player = new MediaPlayer(media);
+                activeMediaPlayer = player;
+                player.setVolume(editorVolumeSlider.getValue());
+
+                if ("Video".equals(selectedMode)) {
+                    editorVideoPreview.setMediaPlayer(player);
+                    previewPane.getChildren().setAll(editorVideoPreview);
+                } else {
+                    editorAudioPreviewLabel.setText(selectedAsset.name);
+                    previewPane.getChildren().setAll(editorAudioPreviewLabel);
+                }
+
+                editorSeekSlider.setValue(0);
+                setSharedPlaybackEnabled(true);
+                editorSeekSlider.setDisable(true);
+
+                player.setOnReady(() -> {
+                    javafx.util.Duration total = player.getTotalDuration();
+                    if (total != null && !total.isUnknown() && total.toSeconds() > 0) {
+                        editorSeekSlider.setMin(0);
+                        editorSeekSlider.setMax(total.toSeconds());
+                        editorSeekSlider.setDisable(false);
+                    }
+                    editorStatus.setText("Ready: " + selectedAsset.name);
+                });
+
+                player.currentTimeProperty().addListener((obs, oldTime, newTime) -> {
+                    if (!editorSeekSlider.isValueChanging()) {
+                        editorSeekSlider.setValue(newTime.toSeconds());
+                    }
+                });
+
+                player.setOnEndOfMedia(() -> {
+                    player.seek(javafx.util.Duration.ZERO);
+                    player.pause();
+                });
+
+                player.setOnError(() -> {
+                    String message = player.getError() == null
+                            ? "JavaFX could not play this media file."
+                            : player.getError().getMessage();
+                    editorStatus.setText("Playback error: " + message);
+                });
+
+                media.setOnError(() -> {
+                    String message = media.getError() == null
+                            ? "The media file could not be opened."
+                            : media.getError().getMessage();
+                    editorStatus.setText("Media error: " + message);
+                });
+
+                editorStatus.setText("Loading " + selectedMode.toLowerCase()
+                        + ": " + selectedAsset.name);
+            } catch (Exception ex) {
+                stopActiveMediaPlayer();
+                showAlert("Unable to Load Media", ex.getMessage());
+            }
+        });
+
+        sharedPlayButton.setOnAction(e -> {
+            if (timelineMode) {
+                startTimelinePlayback();
+            } else if (activeMediaPlayer != null) {
+                activeMediaPlayer.play();
+            } else {
+                editorStatus.setText("Load media or select a timeline clip first.");
+            }
+        });
+        sharedPauseButton.setOnAction(e -> {
+            if (timelineMode) pauseTimelinePlayback();
+            else if (activeMediaPlayer != null) activeMediaPlayer.pause();
+        });
+        sharedStopButton.setOnAction(e -> {
+            if (timelineMode) resetTimelinePlayback();
+            else if (activeMediaPlayer != null) {
+                activeMediaPlayer.stop();
+                editorSeekSlider.setValue(0);
+            }
+        });
+
+        editorVolumeSlider.valueProperty().addListener((obs, oldValue, newValue) -> {
+            if (activeMediaPlayer != null) {
+                activeMediaPlayer.setVolume(newValue.doubleValue());
+            }
+            if (timelineAudioPlayer != null) {
+                timelineAudioPlayer.setVolume(newValue.doubleValue());
+            }
+        });
+
+        editorSeekSlider.setOnMouseReleased(e -> {
+            if (editorSeekSlider.isDisabled()) return;
+            if (timelineMode) {
+                updateTimelinePreview(editorSeekSlider.getValue(), timelineIsPlaying);
+            } else if (activeMediaPlayer != null) {
+                activeMediaPlayer.seek(Duration.seconds(editorSeekSlider.getValue()));
+            }
+        });
+
+        cropButton.setOnAction(e -> {
+            if (!requireEditorImage()) return;
+            TextInputDialog dialog = new TextInputDialog("0,0,500,500");
+            dialog.setTitle("Crop Image");
+            dialog.setHeaderText("Enter crop coordinates");
+            dialog.setContentText("x, y, width, height:");
+            dialog.showAndWait().ifPresent(value -> {
+                try {
+                    String[] parts = value.split(",");
+                    if (parts.length != 4) {
+                        throw new IllegalArgumentException(
+                                "Enter exactly four values: x,y,width,height."
+                        );
+                    }
+                    int x = Integer.parseInt(parts[0].trim());
+                    int y = Integer.parseInt(parts[1].trim());
+                    int width = Integer.parseInt(parts[2].trim());
+                    int height = Integer.parseInt(parts[3].trim());
+                    activeEditor.executeCommand(
+                            new CropCommand(activeEditor, x, y, width, height)
+                    );
+                    refreshEditorPreview();
+                    editorStatus.setText("Crop applied.");
+                } catch (Exception ex) {
+                    showAlert("Crop Failed", ex.getMessage());
+                }
+            });
+        });
+
+        rotateButton.setOnAction(e -> {
+            if (!requireEditorImage()) return;
+            try {
+                activeEditor.executeCommand(new RotateCommand(activeEditor, 90));
+                refreshEditorPreview();
+                editorStatus.setText("Image rotated 90 degrees.");
+            } catch (Exception ex) {
+                showAlert("Rotation Failed", ex.getMessage());
+            }
+        });
+
+        effectButton.setOnAction(e -> {
+            if (!requireEditorImage()) return;
+            try {
+                activeEditor.executeCommand(
+                        new ApplyEffectCommand(activeEditor, "grayscale")
+                );
+                refreshEditorPreview();
+                editorStatus.setText("Grayscale effect applied.");
+            } catch (Exception ex) {
+                showAlert("Effect Failed", ex.getMessage());
+            }
+        });
+
+        textButton.setOnAction(e -> {
+            if (!requireEditorImage()) return;
+            TextInputDialog dialog = new TextInputDialog();
+            dialog.setTitle("Text Overlay");
+            dialog.setHeaderText("Add text to your image");
+            dialog.setContentText("Enter text:");
+            dialog.showAndWait().ifPresent(value -> {
+                if (value.isBlank()) return;
+                try {
+                    activeEditor.executeCommand(
+                            new AddTextCommand(activeEditor, value, 40, 60)
+                    );
+                    refreshEditorPreview();
+                    editorStatus.setText("Text overlay added.");
+                } catch (Exception ex) {
+                    showAlert("Text Overlay Failed", ex.getMessage());
+                }
+            });
+        });
+
+        undoButton.setOnAction(e -> {
+            if (!requireEditorImage()) return;
+            if (!activeEditor.getHistory().canUndo()) {
+                editorStatus.setText("Nothing to undo.");
+                return;
+            }
+            activeEditor.undo();
+            refreshEditorPreview();
+            editorStatus.setText("Last edit undone.");
+        });
+
+        redoButton.setOnAction(e -> {
+            if (!requireEditorImage()) return;
+            if (!activeEditor.getHistory().canRedo()) {
+                editorStatus.setText("Nothing to redo.");
+                return;
+            }
+            activeEditor.redo();
+            refreshEditorPreview();
+            editorStatus.setText("Edit restored.");
+        });
+
+        saveButton.setOnAction(e -> {
+            if (timelineMode) {
+                showAlert("Timeline Export Not Available",
+                        "This version previews and edits timeline arrangements but does not render them into a combined video/audio file. Select a source asset to export it individually.");
+                return;
+            }
+
+            if (activeEditor != null && currentImageFile != null) {
+                FileChooser chooser = new FileChooser();
+                chooser.setTitle("Export Edited Image");
+                chooser.setInitialFileName("edited-image.png");
+                chooser.getExtensionFilters().addAll(
+                        new FileChooser.ExtensionFilter("PNG Image", "*.png"),
+                        new FileChooser.ExtensionFilter("JPEG Image", "*.jpg", "*.jpeg")
+                );
+                File destination = chooser.showSaveDialog(root.getScene().getWindow());
+                if (destination == null) return;
+                try {
+                    imageRenderer.renderAndExport(
+                            activeEditor.getCurrentMedia(),
+                            destination.getAbsolutePath()
+                    );
+                    editorStatus.setText("Exported image: " + destination.getName());
+                } catch (Exception ex) {
+                    showAlert("Export Failed", ex.getMessage());
+                }
+                return;
+            }
+
+            if (activeMediaPlayer != null) {
+                AssetItem selectedAsset = mediaSelector.getValue();
+                if (selectedAsset == null || selectedAsset.path == null) {
+                    showAlert("No Media Selected", "Load a video or audio file before exporting.");
+                    return;
+                }
+                File source = new File(selectedAsset.path);
+                boolean video = selectedAsset.type.equalsIgnoreCase("VIDEO");
+                String extension = video ? "*.mp4" : "*.wav";
+                String description = video ? "MP4 Video" : "WAV Audio";
+                FileChooser chooser = new FileChooser();
+                chooser.setTitle("Export " + description);
+                chooser.setInitialFileName(source.getName());
+                chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(description, extension));
+                File destination = chooser.showSaveDialog(root.getScene().getWindow());
+                if (destination == null) return;
+                try {
+                    Files.copy(source.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                    editorStatus.setText("Exported source media: " + destination.getName());
+                } catch (IOException ex) {
+                    showAlert("Export Failed", ex.getMessage());
+                }
+                return;
+            }
+
+            showAlert("Nothing to Export", "Load a photo, video, or audio file first.");
+        });
+
+        HBox toolbar = new HBox(
+                10, mediaModeSelector, mediaSelector, loadButton,
+                undoButton, redoButton, saveButton
         );
-
-        Button volumeButton = createEditorToolButton("Adjust Volume");
-
-        Label overlayLabel = new Label("OVERLAYS & EFFECTS");
-        overlayLabel.setStyle(
-                "-fx-text-fill: " + MUTED + ";" +
-                        "-fx-font-size: 10px;" +
-                        "-fx-font-weight: bold;"
-        );
-
-        Button textButton = createEditorToolButton("Text Overlay");
-        Button effectsButton = createEditorToolButton("Effects");
-
-        toolsPanel.getChildren().addAll(
-                toolsTitle,
-                transformLabel,
-                cropButton,
-                rotateButton,
-                audioLabel,
-                volumeButton,
-                overlayLabel,
-                textButton,
-                effectsButton
-        );
-
-
-        // Timeline section
-        VBox timeline = new VBox(12);
-        timeline.setPadding(new Insets(15, 20, 20, 20));
-        timeline.setStyle(
-                "-fx-background-color: #151824;" +
+        toolbar.setAlignment(Pos.CENTER_LEFT);
+        toolbar.setPadding(new Insets(12));
+        toolbar.setStyle(
+                "-fx-background-color: " + PANEL + ";" +
                         "-fx-background-radius: 10px;"
         );
 
-        // Timeline heading
-        Label timelineTitle = new Label("Timeline");
+        // Preview with its playback controls directly underneath
+        VBox previewColumn = new VBox(10, previewPane);
+        previewColumn.setFillWidth(true);
+        VBox.setVgrow(previewPane, Priority.ALWAYS);
+
+        HBox workspace = new HBox(15, previewColumn, imageTools, mediaTools);
+        HBox.setHgrow(previewColumn, Priority.ALWAYS);
+
+        VBox timelinePanel = createEditorTimelinePanel();
+
+        timelineTransport.setVisible(false);
+        timelineTransport.setManaged(false);
+
+        previewColumn.getChildren().add(timelineTransport);
+
+        VBox editorLayout = new VBox(
+                18, title, subtitle, toolbar, workspace,
+                editorStatus, timelinePanel
+        );
+        content.getChildren().add(editorLayout);
+    }
+
+    private void setSharedPlaybackEnabled(boolean enabled) {
+        if (sharedPlayButton == null) return;
+        sharedPlayButton.setDisable(!enabled);
+        sharedPauseButton.setDisable(!enabled);
+        sharedStopButton.setDisable(!enabled);
+    }
+
+    private void enterTimelineMode() {
+        timelineMode = true;
+        if (activeMediaPlayer != null) {
+            activeMediaPlayer.stop();
+            activeMediaPlayer.dispose();
+            activeMediaPlayer = null;
+        }
+        setSharedPlaybackEnabled(true);
+    }
+
+    private void stopActiveMediaPlayer() {
+        stopTimelinePlayback();
+        disposeTimelinePlayers();
+        if (activeMediaPlayer != null) {
+            activeMediaPlayer.stop();
+            activeMediaPlayer.dispose();
+            activeMediaPlayer = null;
+        }
+    }
+
+    private VBox createEditorTimelinePanel() {
+
+        // Create a fresh composition for this editing session.
+        compositionManager = new CompositionManager("Media Composition");
+        editorScene = compositionManager.getRootScene();
+
+        timelineLayers.clear();
+        timelineClipLayers.clear();
+
+        // Create the tracks and their layers through CompositionManager.
+        Track videoTrack = compositionManager.addTrack(editorScene, "Video Track");
+        Track imageTrack = compositionManager.addTrack(editorScene, "Image Track");
+        Track audioTrack = compositionManager.addTrack(editorScene, "Audio Track");
+        Track textTrack = compositionManager.addTrack(editorScene, "Text Track");
+
+        timelineLayers.put("VIDEO",
+                compositionManager.addLayer(videoTrack, "Video Layer"));
+        timelineLayers.put("IMAGE",
+                compositionManager.addLayer(imageTrack, "Image Layer"));
+        timelineLayers.put("AUDIO",
+                compositionManager.addLayer(audioTrack, "Audio Layer"));
+        timelineLayers.put("TEXT",
+                compositionManager.addLayer(textTrack, "Text Layer"));
+
+        Label timelineTitle = new Label("TIMELINE & COMPOSITION");
         timelineTitle.setStyle(
                 "-fx-text-fill: " + TEXT + ";" +
-                        "-fx-font-size: 16px;" +
+                        "-fx-font-size: 15px;" +
                         "-fx-font-weight: bold;"
         );
 
-        // Time ruler
-        HBox ruler = new HBox(45);
-        ruler.setPadding(new Insets(5, 0, 5, 90));
+        Label timelineSubtitle = new Label(
+                "Arrange imported media into tracks and layers."
+        );
+        timelineSubtitle.setStyle("-fx-text-fill: " + MUTED + ";");
 
-        for (String time : new String[]{
-                "00:00", "00:05", "00:10", "00:15", "00:20"
-        }) {
-            Label timeLabel = new Label(time);
-            timeLabel.setStyle(
-                    "-fx-text-fill: " + MUTED + ";" +
-                            "-fx-font-size: 11px;"
-            );
-            ruler.getChildren().add(timeLabel);
+        timelineMediaSelector = new ComboBox<>();
+        timelineMediaSelector.getItems().setAll(
+                assetList.stream()
+                        .filter(asset -> asset.path != null && !asset.path.isBlank())
+                        .filter(asset -> new File(asset.path).isFile())
+                        .toList()
+        );
+        timelineMediaSelector.setPromptText("Select imported media");
+        timelineMediaSelector.setPrefWidth(230);
+
+        timelineMediaSelector.setConverter(new javafx.util.StringConverter<>() {
+            @Override
+            public String toString(AssetItem asset) {
+                return asset == null ? "" : asset.name + " (" + asset.type + ")";
+            }
+
+            @Override
+            public AssetItem fromString(String value) {
+                return null;
+            }
+        });
+
+        timelineClipSelector = new ComboBox<>();
+        timelineClipSelector.setPromptText("Select a timeline clip");
+        timelineClipSelector.setPrefWidth(230);
+
+        timelineClipSelector.setConverter(new javafx.util.StringConverter<>() {
+            @Override
+            public String toString(Clip clip) {
+                if (clip == null) return "";
+
+                return clip.getName() + "  [" +
+                        String.format("%.1f", clip.getStartTime()) + "s - " +
+                        String.format("%.1f", clip.getEndTime()) + "s]";
+            }
+
+            @Override
+            public Clip fromString(String value) {
+                return null;
+            }
+        });
+        timelineClipSelector.setOnAction(e -> {
+            Clip selectedClip = timelineClipSelector.getValue();
+            if (selectedClip != null && timelinePlayheadSlider != null) {
+                enterTimelineMode();
+                if (!syncingTreeAndTimeline && compositionTreeClipItems.containsKey(selectedClip)) {
+                    syncingTreeAndTimeline = true;
+                    compositionTree.getSelectionModel().select(compositionTreeClipItems.get(selectedClip));
+                    syncingTreeAndTimeline = false;
+                }
+                timelinePlayheadSlider.setValue(selectedClip.getStartTime());
+                updateTimelinePreview(selectedClip.getStartTime(), false);
+            }
+        });
+
+        Button addClipButton = createEditorToolButton("Add to Timeline");
+        Button moveLeftButton = createEditorToolButton("Move Left");
+        Button moveRightButton = createEditorToolButton("Move Right");
+        Button trimStartButton = createEditorToolButton("Trim Start");
+        Button trimEndButton = createEditorToolButton("Trim End");
+        Button removeClipButton = createEditorToolButton("Remove Clip");
+
+        addClipButton.setOnAction(e -> addSelectedMediaToTimeline());
+
+        moveLeftButton.setOnAction(e -> moveSelectedTimelineClip(-1));
+        moveRightButton.setOnAction(e -> moveSelectedTimelineClip(1));
+
+        trimStartButton.setOnAction(e -> trimSelectedTimelineClip(true));
+        trimEndButton.setOnAction(e -> trimSelectedTimelineClip(false));
+
+        removeClipButton.setOnAction(e -> removeSelectedTimelineClip());
+
+        HBox mediaControls = new HBox(
+                10, timelineMediaSelector, addClipButton
+        );
+        mediaControls.setAlignment(Pos.CENTER_LEFT);
+
+        HBox editControls = new HBox(
+                8,
+                timelineClipSelector,
+                moveLeftButton,
+                moveRightButton,
+                trimStartButton,
+                trimEndButton,
+                removeClipButton
+        );
+        editControls.setAlignment(Pos.CENTER_LEFT);
+
+        timelineContainer = new VBox(10);
+        timelineContainer.setPadding(new Insets(10));
+
+        ScrollPane timelineScroll = new ScrollPane(timelineContainer);
+        timelineScroll.setFitToWidth(true);
+        timelineScroll.setPrefHeight(220);
+        timelineScroll.setMaxHeight(250);
+        timelineScroll.setStyle(
+                "-fx-background: #10121A;" +
+                        "-fx-background-color: #10121A;"
+        );
+
+        compositionTree = new TreeView<>();
+        compositionTree.setShowRoot(true);
+        compositionTree.setPrefWidth(230);
+        compositionTree.setMinWidth(190);
+        compositionTree.getSelectionModel().selectedItemProperty().addListener((obs, oldItem, newItem) -> {
+            if (syncingTreeAndTimeline || newItem == null) return;
+            Clip selected = compositionTreeClipItems.entrySet().stream()
+                    .filter(entry -> entry.getValue() == newItem)
+                    .map(Map.Entry::getKey)
+                    .findFirst().orElse(null);
+            if (selected != null) {
+                syncingTreeAndTimeline = true;
+                timelineClipSelector.setValue(selected);
+                syncingTreeAndTimeline = false;
+                enterTimelineMode();
+                timelinePlayheadSlider.setValue(selected.getStartTime());
+                updateTimelinePreview(selected.getStartTime(), false);
+            }
+        });
+        ScrollPane treeScroll = new ScrollPane(compositionTree);
+        treeScroll.setFitToWidth(true);
+        treeScroll.setPrefWidth(230);
+        treeScroll.setMinWidth(190);
+        treeScroll.setPrefHeight(220);
+        treeScroll.setMinHeight(180);
+        treeScroll.setMaxHeight(Double.MAX_VALUE);
+
+        treeScroll.setStyle(
+                "-fx-background: #10121A;" +
+                        "-fx-background-color: #10121A;" +
+                        "-fx-background-radius: 8px;"
+        );
+
+        compositionTree.setStyle(
+                "-fx-background-color: #191C28;" +
+                        "-fx-control-inner-background: #191C28;" +
+                        "-fx-text-fill: " + TEXT + ";" +
+                        "-fx-padding: 6px;"
+        );
+
+        Label structureTitle = new Label("COMPOSITION STRUCTURE");
+        structureTitle.setStyle(
+                "-fx-text-fill: " + MUTED + ";" +
+                        "-fx-font-size: 11px;" +
+                        "-fx-font-weight: bold;"
+        );
+
+        VBox treeSidebar = new VBox(
+                10,
+                structureTitle,
+                treeScroll
+        );
+
+        treeSidebar.setPadding(new Insets(12));
+        treeSidebar.setPrefWidth(250);
+        treeSidebar.setMinWidth(210);
+
+        treeSidebar.setStyle(
+                "-fx-background-color: #191C28;" +
+                        "-fx-background-radius: 12px;"
+        );
+
+        VBox.setVgrow(treeScroll, Priority.ALWAYS);
+
+        HBox compositionWorkspace = new HBox(
+                12,
+                treeSidebar,
+                timelineScroll
+        );
+
+        HBox.setHgrow(timelineScroll, Priority.ALWAYS);
+
+        VBox.setVgrow(timelineScroll, Priority.ALWAYS);
+
+        // One shared seek control serves standalone media and the timeline.
+        timelinePlayheadSlider = editorSeekSlider;
+        timelinePlayheadSlider.setPrefWidth(520);
+        timelinePlayheadSlider.setDisable(true);
+        timelinePlayheadLabel = new Label("00:00.0");
+        timelinePlayheadLabel.setStyle("-fx-text-fill: " + MUTED + ";");
+        timelinePlayheadLabel.setMinWidth(75);
+        timelinePlayheadLabel.setPrefWidth(75);
+        timelinePlayheadLabel.setMaxWidth(75);
+        timelinePlayheadLabel.setAlignment(Pos.CENTER);
+
+        timelinePlayheadSlider.valueProperty().addListener((obs, oldValue, newValue) -> {
+            if (timelinePlayheadLabel != null) {
+                timelinePlayheadLabel.setText(formatTimelineTime(newValue.doubleValue()));
+            }
+        });
+        Label positionLabel = new Label("");
+        positionLabel.setMinWidth(65);
+        positionLabel.setStyle("-fx-text-fill: " + MUTED + ";");
+
+        timelinePlayheadSlider.setMinWidth(100);
+        timelinePlayheadSlider.setPrefWidth(300);
+        HBox.setHgrow(timelinePlayheadSlider, Priority.ALWAYS);
+
+        editorVolumeSlider.setMinWidth(80);
+        editorVolumeSlider.setPrefWidth(100);
+
+        timelineTransport = new HBox(
+                12,
+                sharedPlayButton,
+                sharedPauseButton,
+                sharedStopButton,
+                positionLabel,
+                timelinePlayheadSlider,
+                timelinePlayheadLabel,
+                volumeLabel,
+                editorVolumeSlider
+        );
+
+        timelineTransport.setAlignment(Pos.CENTER_LEFT);
+        timelineTransport.setFillHeight(true);
+        timelineTransport.setMinWidth(Region.USE_PREF_SIZE);
+
+        VBox panel = new VBox(
+                12,
+                timelineTitle,
+                timelineSubtitle,
+                mediaControls,
+                editControls,
+                compositionWorkspace
+        );
+
+        panel.setPadding(new Insets(18));
+        panel.setStyle(
+                "-fx-background-color: " + PANEL + ";" +
+                        "-fx-background-radius: 10px;"
+        );
+
+        refreshEditorTimeline();
+
+        return panel;
+    }
+
+
+
+    private void addSelectedMediaToTimeline() {
+
+        AssetItem selected = timelineMediaSelector.getValue();
+
+        if (selected == null) {
+            showAlert("No Media Selected", "Select an imported asset first.");
+            return;
         }
 
-        // Video track
-        HBox videoTrack = createTimelineTrack(
-                "Video 1", "Summer Beach", "#7562C7", 220
-        );
+        try {
+            File file = new File(selected.path);
 
-        // Audio track
-        HBox audioTrack = createTimelineTrack(
-                "Audio 1", "Background Music", "#3D8B83", 300
-        );
+            if (!file.isFile()) {
+                throw new IllegalArgumentException(
+                        "The selected media file could not be found."
+                );
+            }
 
-        // Text track
-        HBox textTrack = createTimelineTrack(
-                "Text 1", "Title Overlay", "#B77A4D", 160
-        );
+            Asset asset;
 
-        timeline.getChildren().addAll(
-                timelineTitle,
-                ruler,
-                videoTrack,
-                audioTrack,
-                textTrack
-        );
+            switch (selected.type.toUpperCase()) {
+                case "IMAGE":
+                    asset = new ImageImporter().importAsset(selected.path);
+                    break;
+                case "VIDEO":
+                    asset = new VideoImporter().importAsset(selected.path);
+                    break;
+                case "AUDIO":
+                    asset = new AudioImporter().importAsset(selected.path);
+                    break;
+                case "TEXT":
+                    asset = new TextImporter().importAsset(selected.path);
+                    break;
+                default:
+                    throw new IllegalArgumentException("Unsupported media type.");
+            }
 
-        HBox upperWorkspace = new HBox(15);
-        upperWorkspace.setAlignment(Pos.TOP_LEFT);
+            Layer layer = timelineLayers.get(selected.type.toUpperCase());
 
-        upperWorkspace.setMinHeight(320);
-        upperWorkspace.setMaxWidth(Double.MAX_VALUE);
+            if (layer == null) {
+                throw new IllegalArgumentException(
+                        "No timeline layer exists for this media type."
+                );
+            }
 
-        VBox.setVgrow(upperWorkspace, Priority.ALWAYS);
+            double duration = switch (selected.type.toUpperCase()) {
+                case "VIDEO" -> 10.0;
+                case "AUDIO" -> 30.0;
+                case "IMAGE", "TEXT" -> 5.0;
+                default -> 5.0;
+            };
 
-        timeline.setMinHeight(190);
-        timeline.setMaxWidth(Double.MAX_VALUE);
+            // Add the clip after the last clip on its own layer.
+            double startTime = timelineClipLayers.entrySet()
+                    .stream()
+                    .filter(entry -> entry.getValue() == layer)
+                    .mapToDouble(entry -> entry.getKey().getEndTime())
+                    .max()
+                    .orElse(0.0);
 
-        HBox.setHgrow(previewArea, Priority.ALWAYS);
-        previewArea.setMaxWidth(Double.MAX_VALUE);
+            Clip clip = compositionManager.addClip(
+                    layer,
+                    selected.name,
+                    asset,
+                    startTime,
+                    startTime + duration
+            );
 
-        toolsPanel.setPrefWidth(210);
-        toolsPanel.setMinWidth(210);
+            timelineClipLayers.put(clip, layer);
 
-        upperWorkspace.getChildren().addAll(
-                previewArea,
-                toolsPanel
-        );
+            refreshEditorTimeline();
+            timelineClipSelector.setValue(clip);
+            updateTimelineRange();
+            updateTimelinePreview(timelinePlayheadSlider.getValue(), timelineIsPlaying);
 
-        editorWorkspace.getChildren().addAll(
-                upperWorkspace,
-                timeline
-        );
-
-        content.getChildren().addAll(
-                heading,
-                editorToolbar,
-                editorWorkspace
-        );
+        } catch (Exception ex) {
+            showAlert(
+                    "Unable to Add Clip",
+                    ex.getMessage() == null ? "Unknown error." : ex.getMessage()
+            );
+        }
     }
+
+
+
+    private Clip getSelectedTimelineClip() {
+        if (timelineClipSelector == null) return null;
+        return timelineClipSelector.getValue();
+    }
+
+
+
+    private void moveSelectedTimelineClip(double offset) {
+
+        Clip clip = getSelectedTimelineClip();
+
+        if (clip == null) {
+            showAlert("No Clip Selected",
+                    "Select a clip from the timeline first.");
+            return;
+        }
+
+        try {
+            Layer layer = timelineClipLayers.get(clip);
+
+            if (layer == null) {
+                throw new IllegalStateException("Clip layer could not be found.");
+            }
+
+            double newStart = Math.max(0.0, clip.getStartTime() + offset);
+
+            if (newStart == clip.getStartTime()) {
+                editorStatus.setText("Clip is already at the beginning.");
+                return;
+            }
+
+            compositionManager.moveClip(layer, clip, newStart);
+
+            refreshEditorTimeline();
+            timelineClipSelector.setValue(clip);
+            updateTimelineRange();
+            updateTimelinePreview(timelinePlayheadSlider.getValue(), timelineIsPlaying);
+
+            editorStatus.setText(
+                    "Clip moved to " + String.format("%.1f", clip.getStartTime())
+                            + " seconds. Duration: "
+                            + String.format("%.1f", clip.getDuration()) + " seconds."
+            );
+
+        } catch (Exception ex) {
+            showAlert("Unable to Move Clip", ex.getMessage());
+        }
+    }
+
+
+
+
+    private void trimSelectedTimelineClip(boolean trimStart) {
+
+        Clip clip = getSelectedTimelineClip();
+
+        if (clip == null) {
+            showAlert("No Clip Selected",
+                    "Select a clip from the timeline first.");
+            return;
+        }
+
+        double currentStart = clip.getStartTime();
+        double currentEnd = clip.getEndTime();
+
+        TextInputDialog dialog = new TextInputDialog(
+                String.format("%.1f",
+                        trimStart ? currentStart + 1.0 : currentEnd - 1.0)
+        );
+
+        dialog.setTitle(trimStart ? "Trim Clip Start" : "Trim Clip End");
+
+        dialog.setHeaderText(
+                trimStart
+                        ? "Move the clip's starting point forward."
+                        : "Move the clip's ending point backward."
+        );
+
+        dialog.setContentText(
+                "Enter the new " + (trimStart ? "start" : "end") + " time in seconds:"
+        );
+
+        dialog.showAndWait().ifPresent(value -> {
+
+            try {
+                double newTime = Double.parseDouble(value.trim());
+
+                if (!Double.isFinite(newTime)) {
+                    throw new IllegalArgumentException(
+                            "Enter a valid time."
+                    );
+                }
+
+                if (trimStart) {
+
+                    if (newTime <= currentStart || newTime >= currentEnd) {
+                        throw new IllegalArgumentException(
+                                "The new start must be after the current start "
+                                        + "and before " + currentEnd + " seconds."
+                        );
+                    }
+
+                    compositionManager.trimClipStart(
+                            timelineClipLayers.get(clip),
+                            clip,
+                            newTime
+                    );
+
+                } else {
+
+                    if (newTime >= currentEnd || newTime <= currentStart) {
+                        throw new IllegalArgumentException(
+                                "The new end must be before the current end "
+                                        + "and after " + currentStart + " seconds."
+                        );
+                    }
+
+                    compositionManager.trimClipEnd(
+                            timelineClipLayers.get(clip),
+                            clip,
+                            newTime
+                    );
+                }
+
+                refreshEditorTimeline();
+                timelineClipSelector.setValue(clip);
+                updateTimelineRange();
+                updateTimelinePreview(timelinePlayheadSlider.getValue(), timelineIsPlaying);
+
+                editorStatus.setText(
+                        "Clip trimmed. New duration: "
+                                + String.format("%.1f", clip.getDuration())
+                                + " seconds."
+                );
+
+            } catch (Exception ex) {
+                showAlert("Unable to Trim Clip", ex.getMessage());
+            }
+        });
+    }
+
+
+
+    private void removeSelectedTimelineClip() {
+
+        Clip clip = getSelectedTimelineClip();
+
+        if (clip == null) {
+            showAlert("No Clip Selected",
+                    "Select a clip to remove.");
+            return;
+        }
+
+        Layer layer = timelineClipLayers.get(clip);
+
+        compositionManager.removeClip(layer, clip);
+        timelineClipLayers.remove(clip);
+
+        refreshEditorTimeline();
+        updateTimelineRange();
+        updateTimelinePreview(timelinePlayheadSlider.getValue(), timelineIsPlaying);
+    }
+
+
+
+    private void refreshEditorTimeline() {
+
+        if (timelineContainer == null) return;
+
+        timelineContainer.getChildren().clear();
+
+        final double PIXELS_PER_SECOND = 20.0;
+
+        // Preserve the selected clip when refreshing.
+        Clip previouslySelected = timelineClipSelector.getValue();
+
+        List<Clip> allClips = timelineClipLayers.keySet()
+                .stream()
+                .sorted(java.util.Comparator.comparingDouble(
+                        Clip::getStartTime
+                ))
+                .toList();
+
+        timelineClipSelector.getItems().setAll(allClips);
+
+        if (previouslySelected != null && allClips.contains(previouslySelected)) {
+            timelineClipSelector.setValue(previouslySelected);
+        }
+
+        String[] types = {"VIDEO", "IMAGE", "AUDIO", "TEXT"};
+
+        for (String type : types) {
+
+            Layer layer = timelineLayers.get(type);
+
+            if (layer == null) continue;
+
+            Label trackName = new Label(type + " TRACK");
+            trackName.setMinWidth(100);
+            trackName.setStyle(
+                    "-fx-text-fill: " + TEXT + ";" +
+                            "-fx-font-weight: bold;"
+            );
+
+            CheckBox enabledCheck = new CheckBox("Enabled");
+            enabledCheck.setSelected(layer.isEnabled());
+            enabledCheck.setStyle("-fx-text-fill: " + MUTED + ";");
+
+            enabledCheck.setOnAction(e -> {
+                compositionManager.setLayerEnabled(layer, enabledCheck.isSelected());
+                refreshCompositionTree();
+                updateTimelinePreview(timelinePlayheadSlider.getValue(), timelineIsPlaying);
+            });
+
+            List<Clip> clips = timelineClipLayers.entrySet()
+                    .stream()
+                    .filter(entry -> entry.getValue() == layer)
+                    .map(Map.Entry::getKey)
+                    .sorted(java.util.Comparator.comparingDouble(
+                            Clip::getStartTime
+                    ))
+                    .toList();
+
+            double latestEnd = clips.stream()
+                    .mapToDouble(Clip::getEndTime)
+                    .max()
+                    .orElse(0.0);
+
+            double requiredWidth = Math.max(
+                    600.0,
+                    latestEnd * PIXELS_PER_SECOND + 40.0
+            );
+
+            Pane clipsPane = new Pane();
+            clipsPane.setMinWidth(requiredWidth);
+            clipsPane.setPrefWidth(requiredWidth);
+            clipsPane.setMinHeight(66);
+            clipsPane.setPrefHeight(66);
+            clipsPane.setStyle(
+                    "-fx-background-color: #222536;" +
+                            "-fx-background-radius: 7px;"
+            );
+
+            if (clips.isEmpty()) {
+
+                Label empty = new Label("No clips");
+                empty.setLayoutX(10);
+                empty.setLayoutY(23);
+                empty.setStyle("-fx-text-fill: " + MUTED + ";");
+
+                clipsPane.getChildren().add(empty);
+
+            } else {
+
+                for (Clip clip : clips) {
+
+                    Label clipLabel = new Label(
+                            clip.getName() + "\n"
+                                    + String.format("%.1fs - %.1fs",
+                                    clip.getStartTime(), clip.getEndTime())
+                    );
+
+                    double x = clip.getStartTime() * PIXELS_PER_SECOND;
+                    double width = Math.max(
+                            40.0,
+                            clip.getDuration() * PIXELS_PER_SECOND
+                    );
+
+                    clipLabel.setLayoutX(x);
+                    clipLabel.setLayoutY(8);
+                    clipLabel.setMinWidth(width);
+                    clipLabel.setPrefWidth(width);
+                    clipLabel.setMaxWidth(width);
+                    clipLabel.setMinHeight(50);
+                    clipLabel.setAlignment(Pos.CENTER);
+                    clipLabel.setWrapText(true);
+
+                    clipLabel.setStyle(
+                            "-fx-text-fill: white;" +
+                                    "-fx-background-color: #343B55;" +
+                                    "-fx-background-radius: 7px;" +
+                                    "-fx-padding: 5px;" +
+                                    "-fx-font-size: 10px;"
+                    );
+
+                    clipLabel.setOnMouseClicked(e -> {
+                        enterTimelineMode();
+                        timelineClipSelector.setValue(clip);
+                        double previewAt = Math.max(clip.getStartTime(),
+                                Math.min(clip.getEndTime() - 0.01, timelinePlayheadSlider.getValue()));
+                        timelinePlayheadSlider.setValue(previewAt);
+                        updateTimelinePreview(previewAt, timelineIsPlaying);
+                    });
+
+                    clipsPane.getChildren().add(clipLabel);
+                }
+            }
+
+            VBox trackContent = new VBox(5, enabledCheck, clipsPane);
+            HBox.setHgrow(trackContent, Priority.ALWAYS);
+
+            HBox trackRow = new HBox(
+                    12,
+                    trackName,
+                    trackContent
+            );
+
+            trackRow.setAlignment(Pos.CENTER_LEFT);
+            trackRow.setPadding(new Insets(9));
+            trackRow.setStyle(
+                    "-fx-background-color: #191C28;" +
+                            "-fx-background-radius: 8px;"
+            );
+
+            timelineContainer.getChildren().add(trackRow);
+        }
+
+        refreshCompositionTree();
+        updateTimelineRange();
+    }
+
+    private void refreshCompositionTree() {
+        if (compositionTree == null) return;
+        compositionTreeClipItems.clear();
+
+        TreeItem<String> rootItem = new TreeItem<>("Media Composition");
+        rootItem.setExpanded(true);
+        TreeItem<String> sceneItem = new TreeItem<>("Scene");
+        sceneItem.setExpanded(true);
+        rootItem.getChildren().add(sceneItem);
+
+        String[][] tracks = {
+                {"VIDEO", "Video Track", "Video Layer"},
+                {"IMAGE", "Image Track", "Image Layer"},
+                {"AUDIO", "Audio Track", "Audio Layer"},
+                {"TEXT", "Text Track", "Text Layer"}
+        };
+
+        for (String[] trackInfo : tracks) {
+            Layer layer = timelineLayers.get(trackInfo[0]);
+            if (layer == null) continue;
+            TreeItem<String> trackItem = new TreeItem<>(trackInfo[1]);
+            trackItem.setExpanded(true);
+            TreeItem<String> layerItem = new TreeItem<>(
+                    trackInfo[2] + (layer.isEnabled() ? " (Enabled)" : " (Disabled)")
+            );
+            layerItem.setExpanded(true);
+            trackItem.getChildren().add(layerItem);
+
+            timelineClipLayers.entrySet().stream()
+                    .filter(entry -> entry.getValue() == layer)
+                    .map(Map.Entry::getKey)
+                    .sorted(java.util.Comparator.comparingDouble(Clip::getStartTime))
+                    .forEach(clip -> {
+                        TreeItem<String> clipItem = new TreeItem<>(
+                                clip.getName() + " [" + formatTimelineTime(clip.getStartTime())
+                                        + " - " + formatTimelineTime(clip.getEndTime()) + "]"
+                        );
+                        layerItem.getChildren().add(clipItem);
+                        compositionTreeClipItems.put(clip, clipItem);
+                    });
+            sceneItem.getChildren().add(trackItem);
+        }
+        compositionTree.setRoot(rootItem);
+        Clip selectedClip = timelineClipSelector == null ? null : timelineClipSelector.getValue();
+        if (selectedClip != null && compositionTreeClipItems.containsKey(selectedClip)) {
+            syncingTreeAndTimeline = true;
+            compositionTree.getSelectionModel().select(compositionTreeClipItems.get(selectedClip));
+            syncingTreeAndTimeline = false;
+        }
+    }
+
+    private String formatTimelineTime(double seconds) {
+        int minutes = (int) (seconds / 60.0);
+        double remaining = seconds - minutes * 60.0;
+        return String.format("%02d:%04.1f", minutes, remaining);
+    }
+
+    private void updateTimelineRange() {
+        if (timelinePlayheadSlider == null || timelineClipLayers.isEmpty()) {
+            if (timelinePlayheadSlider != null) {
+                timelinePlayheadSlider.setMin(0);
+                timelinePlayheadSlider.setMax(1);
+                timelinePlayheadSlider.setDisable(true);
+            }
+            if (activeMediaPlayer == null) setSharedPlaybackEnabled(false);
+            return;
+        }
+        double end = timelineClipLayers.keySet().stream()
+                .mapToDouble(Clip::getEndTime).max().orElse(1.0);
+        double max = Math.max(1.0, end);
+        timelinePlayheadSlider.setMax(max);
+        timelinePlayheadSlider.setDisable(false);
+        setSharedPlaybackEnabled(true);
+        if (timelinePlayheadSlider.getValue() > max) timelinePlayheadSlider.setValue(max);
+    }
+
+    private List<Clip> getActiveTimelineClips(double time, String type) {
+        Layer layer = timelineLayers.get(type);
+        if (layer == null || !layer.isEnabled()) return List.of();
+        return timelineClipLayers.entrySet().stream()
+                .filter(entry -> entry.getValue() == layer)
+                .map(Map.Entry::getKey)
+                .filter(clip -> time >= clip.getStartTime() && time < clip.getEndTime())
+                .sorted(java.util.Comparator.comparingDouble(Clip::getStartTime))
+                .toList();
+    }
+
+    private void updateTimelinePreview(double time, boolean shouldPlay) {
+        if (editorPreviewPane == null) return;
+
+        Clip videoClip = getActiveTimelineClips(time, "VIDEO").stream().findFirst().orElse(null);
+        Clip imageClip = getActiveTimelineClips(time, "IMAGE").stream().findFirst().orElse(null);
+        Clip audioClip = getActiveTimelineClips(time, "AUDIO").stream().findFirst().orElse(null);
+        Clip textClip = getActiveTimelineClips(time, "TEXT").stream().findFirst().orElse(null);
+
+        if (videoClip != null) {
+            showTimelineVideo(videoClip, time - videoClip.getStartTime(), shouldPlay);
+        } else {
+            stopTimelineVideo();
+            if (imageClip != null) {
+                try {
+                    Image image = new Image(new File(imageClip.getAsset().getFilePath()).toURI().toString(),
+                            750, 430, true, true);
+                    editorPreview.setImage(image);
+                    editorPreviewPane.getChildren().setAll(editorPreview);
+                } catch (Exception ex) {
+                    editorStatus.setText("Image preview error: " + ex.getMessage());
+                }
+            } else if (textClip != null) {
+                editorPreview.setImage(null);
+                Label textPreview = new Label(textClip.getName());
+                textPreview.setWrapText(true);
+                textPreview.setStyle("-fx-text-fill: " + TEXT + "; -fx-font-size: 26px; -fx-font-weight: bold;");
+                editorPreviewPane.getChildren().setAll(textPreview);
+            } else {
+                editorPreview.setImage(null);
+                Label empty = new Label("No active clip at " + formatTimelineTime(time));
+                empty.setStyle("-fx-text-fill: " + MUTED + "; -fx-font-size: 16px;");
+                editorPreviewPane.getChildren().setAll(empty);
+            }
+        }
+
+        if (audioClip != null) {
+            showTimelineAudio(audioClip, time - audioClip.getStartTime(), shouldPlay);
+        } else {
+            stopTimelineAudio();
+        }
+        if (editorStatus != null) {
+            editorStatus.setText("Timeline preview: " + formatTimelineTime(time)
+                    + (videoClip != null ? " • " + videoClip.getName() : "")
+                    + (imageClip != null && videoClip == null ? " • " + imageClip.getName() : ""));
+        }
+    }
+
+    private void showTimelineVideo(Clip clip, double offset, boolean shouldPlay) {
+        if (timelineVideoClip != clip || timelineVideoPlayer == null) {
+            stopTimelineVideo();
+            try {
+                Media media = new Media(new File(clip.getAsset().getFilePath()).toURI().toString());
+                MediaPlayer player = new MediaPlayer(media);
+                timelineVideoPlayer = player;
+                timelineVideoClip = clip;
+                MediaView view = new MediaView(player);
+                view.setPreserveRatio(true);
+                view.setFitWidth(750);
+                view.setFitHeight(430);
+                editorPreviewPane.getChildren().setAll(view);
+                player.setOnReady(() -> {
+                    double target = Math.max(0, offset);
+                    if (player.getTotalDuration() != null && !player.getTotalDuration().isUnknown()) {
+                        target = Math.min(target, Math.max(0, player.getTotalDuration().toSeconds() - 0.05));
+                    }
+                    player.seek(Duration.seconds(target));
+                    if (shouldPlay) player.play();
+                });
+                player.setOnError(() -> {
+                    if (editorStatus != null && player.getError() != null)
+                        editorStatus.setText("Timeline video error: " + player.getError().getMessage());
+                });
+            } catch (Exception ex) {
+                editorStatus.setText("Unable to preview timeline video: " + ex.getMessage());
+            }
+        } else if (timelineVideoPlayer.getStatus() != MediaPlayer.Status.DISPOSED
+                && timelineVideoPlayer.getStatus() != MediaPlayer.Status.HALTED) {
+            if (!shouldPlay) timelineVideoPlayer.seek(Duration.seconds(Math.max(0, offset)));
+            if (shouldPlay) timelineVideoPlayer.play(); else timelineVideoPlayer.pause();
+        }
+    }
+
+    private void showTimelineAudio(Clip clip, double offset, boolean shouldPlay) {
+        if (timelineAudioClip != clip || timelineAudioPlayer == null) {
+            stopTimelineAudio();
+            try {
+                Media media = new Media(new File(clip.getAsset().getFilePath()).toURI().toString());
+                MediaPlayer player = new MediaPlayer(media);
+                timelineAudioPlayer = player;
+                timelineAudioClip = clip;
+                player.setVolume(editorVolumeSlider == null ? 0.7 : editorVolumeSlider.getValue());
+                player.setOnReady(() -> {
+                    double target = Math.max(0, offset);
+                    if (player.getTotalDuration() != null && !player.getTotalDuration().isUnknown()) {
+                        target = Math.min(target, Math.max(0, player.getTotalDuration().toSeconds() - 0.05));
+                    }
+                    player.seek(Duration.seconds(target));
+                    if (shouldPlay) player.play();
+                });
+                player.setOnError(() -> {
+                    if (editorStatus != null && player.getError() != null)
+                        editorStatus.setText("Timeline audio error: " + player.getError().getMessage());
+                });
+            } catch (Exception ex) {
+                editorStatus.setText("Unable to preview timeline audio: " + ex.getMessage());
+            }
+        } else if (timelineAudioPlayer.getStatus() != MediaPlayer.Status.DISPOSED
+                && timelineAudioPlayer.getStatus() != MediaPlayer.Status.HALTED) {
+            if (!shouldPlay) timelineAudioPlayer.seek(Duration.seconds(Math.max(0, offset)));
+            if (shouldPlay) timelineAudioPlayer.play(); else timelineAudioPlayer.pause();
+        }
+    }
+
+    private void stopTimelineVideo() {
+        if (timelineVideoPlayer != null) {
+            timelineVideoPlayer.stop();
+            timelineVideoPlayer.dispose();
+            timelineVideoPlayer = null;
+        }
+        timelineVideoClip = null;
+    }
+
+    private void stopTimelineAudio() {
+        if (timelineAudioPlayer != null) {
+            timelineAudioPlayer.stop();
+            timelineAudioPlayer.dispose();
+            timelineAudioPlayer = null;
+        }
+        timelineAudioClip = null;
+    }
+
+    private void disposeTimelinePlayers() {
+        stopTimelineVideo();
+        stopTimelineAudio();
+    }
+
+    private void startTimelinePlayback() {
+        enterTimelineMode();
+        if (timelineClipLayers.isEmpty() || timelinePlayheadSlider == null) {
+            showAlert("Empty Timeline", "Add media to the timeline before playing it.");
+            return;
+        }
+        double end = timelineClipLayers.keySet().stream().mapToDouble(Clip::getEndTime).max().orElse(0);
+        if (timelinePlayheadSlider.getValue() >= end) timelinePlayheadSlider.setValue(0);
+        timelineIsPlaying = true;
+        updateTimelinePreview(timelinePlayheadSlider.getValue(), true);
+        if (timelinePlaybackClock != null) timelinePlaybackClock.stop();
+        timelinePlaybackClock = new Timeline(new KeyFrame(Duration.millis(40), event -> {
+            double next = timelinePlayheadSlider.getValue() + 0.04;
+            if (next >= end) {
+                timelinePlayheadSlider.setValue(end);
+                pauseTimelinePlayback();
+                updateTimelinePreview(end, false);
+                return;
+            }
+            timelinePlayheadSlider.setValue(next);
+            updateTimelinePreview(next, true);
+        }));
+        timelinePlaybackClock.setCycleCount(Timeline.INDEFINITE);
+        timelinePlaybackClock.play();
+    }
+
+    private void pauseTimelinePlayback() {
+        timelineIsPlaying = false;
+        if (timelinePlaybackClock != null) timelinePlaybackClock.stop();
+        if (timelineVideoPlayer != null) timelineVideoPlayer.pause();
+        if (timelineAudioPlayer != null) timelineAudioPlayer.pause();
+    }
+
+    private void stopTimelinePlayback() {
+        pauseTimelinePlayback();
+        if (timelinePlayheadSlider != null) timelinePlayheadSlider.setValue(0);
+    }
+
+    private void resetTimelinePlayback() {
+        stopTimelinePlayback();
+        updateTimelinePreview(0, false);
+    }
+
+    private boolean requireEditorImage() {
+        if (activeEditor == null) {
+            showAlert("No Image Selected", "Import an image before using editing tools.");
+            return false;
+        }
+        return true;
+    }
+
+    private void refreshEditorPreview() {
+        if (activeEditor == null || editorPreview == null) return;
+
+        try {
+            var rendered = imageRenderer.render(
+                    activeEditor.getCurrentMedia()
+            );
+
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            ImageIO.write(rendered, "png", output);
+
+            Image preview = new Image(
+                    new ByteArrayInputStream(output.toByteArray())
+            );
+
+            editorPreview.setImage(preview);
+
+        } catch (Exception ex) {
+            showAlert("Preview Failed", ex.getMessage());
+        }
+    }
+
 
 
     private Button createEditorToolButton(String text) {

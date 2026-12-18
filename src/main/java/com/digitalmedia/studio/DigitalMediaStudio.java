@@ -276,4 +276,19 @@ public class DigitalMediaStudio {
     public List<ExportJob> getExportJobs() {
         return exportManager.getJobs();
     }
+
+    // Retrieve all registered users
+    public List<User> getAllUsers() {
+        return userManager.getAllUsers();
+    }
+
+    // Retrieve all projects in the workspace
+    public List<Project> getAllProjects() {
+        return List.copyOf(projectWorkspace.getAllProjects());
+    }
+
+    // Update a registered user's role
+    public void updateUserRole(String userId, Role newRole) {
+        userManager.updateUserRole(userId, newRole);
+    }
 }
