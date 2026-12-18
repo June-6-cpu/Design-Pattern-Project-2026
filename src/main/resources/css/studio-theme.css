@@ -1,0 +1,102 @@
+
+/* ================================
+   COMBO BOXES
+================================ */
+
+.combo-box {
+    -fx-background-color: #242837;
+    -fx-background-radius: 8px;
+    -fx-border-color: #393448;
+    -fx-border-radius: 8px;
+    -fx-border-width: 1px;
+    -fx-padding: 3px 6px;
+    -fx-cursor: hand;
+}
+
+.combo-box:hover {
+    -fx-border-color: #8B75E8;
+}
+
+.combo-box:focused {
+    -fx-border-color: #8B75E8;
+    -fx-border-width: 1.5px;
+}
+
+.combo-box .list-cell {
+    -fx-text-fill: #F1F0F7;
+    -fx-background-color: transparent;
+    -fx-font-size: 12px;
+}
+
+.combo-box .arrow-button {
+    -fx-background-color: transparent;
+}
+
+.combo-box .arrow {
+    -fx-background-color: #9295A6;
+}
+
+.combo-box-popup .list-view {
+    -fx-background-color: #191C28;
+    -fx-border-color: #393448;
+    -fx-border-radius: 6px;
+    -fx-background-radius: 6px;
+    -fx-padding: 4px;
+}
+
+.combo-box-popup .list-cell {
+    -fx-background-color: #191C28;
+    -fx-text-fill: #F1F0F7;
+    -fx-padding: 9px 12px;
+}
+
+.combo-box-popup .list-cell:hover {
+    -fx-background-color: #302B45;
+}
+
+.combo-box-popup .list-cell:filled:selected {
+    -fx-background-color: #8B75E8;
+    -fx-text-fill: white;
+}
+
+
+/* ================================
+   SCROLLBARS
+================================ */
+
+.scroll-bar:vertical {
+    -fx-background-color: #10121A;
+    -fx-pref-width: 9px;
+    -fx-padding: 2px;
+}
+
+.scroll-bar:horizontal {
+    -fx-background-color: #10121A;
+    -fx-pref-height: 9px;
+}
+
+.scroll-bar .track {
+    -fx-background-color: #191C28;
+    -fx-background-radius: 10px;
+}
+
+.scroll-bar .thumb {
+    -fx-background-color: #454052;
+    -fx-background-radius: 10px;
+}
+
+.scroll-bar .thumb:hover {
+    -fx-background-color: #8B75E8;
+}
+
+.scroll-bar .increment-button,
+.scroll-bar .decrement-button {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+}
+
+.scroll-bar .increment-arrow,
+.scroll-bar .decrement-arrow {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+}

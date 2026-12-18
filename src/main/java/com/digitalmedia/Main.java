@@ -18,6 +18,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
+import javafx.animation.KeyFrame;
+import javafx.animation.Timeline;
+import javafx.util.Duration;
+import javafx.scene.control.ProgressBar;
 
 public class Main extends Application {
 
@@ -35,6 +39,7 @@ public class Main extends Application {
     private Label changesCount;
     private final List<VBox> reviewsListCards = new ArrayList<>();
     private final List<UserItem> userList = new ArrayList<>();
+    private final List<ExportJobItem> exportJobs = new ArrayList<>();
 
     @Override
     public void start(Stage stage) {
@@ -69,6 +74,14 @@ public class Main extends Application {
         showDashboard();
 
         Scene scene = new Scene(root, 1280, 800);
+
+        var css = getClass().getResource("/css/studio-theme.css");
+
+        if (css != null) {
+            scene.getStylesheets().add(css.toExternalForm());
+        } else {
+            System.out.println("Studio theme CSS not found!");
+        }
 
         stage.setTitle("Digital Media Studio");
 
@@ -129,6 +142,24 @@ public class Main extends Application {
         }
     }
 
+    private static class ExportJobItem {
+        String projectName;
+        String preset;
+        String status;
+        int progress;
+        String outputSummary;
+        String errorMessage;
+
+        ExportJobItem(String projectName, String preset) {
+            this.projectName = projectName;
+            this.preset = preset;
+            this.status = "Queued";
+            this.progress = 0;
+            this.outputSummary = "";
+            this.errorMessage = "";
+        }
+    }
+
     private VBox createSidebar() {
 
         VBox side = new VBox(25);
@@ -167,16 +198,13 @@ public class Main extends Application {
         addNavButton(management, "◎   Reviews",
                 this::showReviews);
         addNavButton(management, "⇧   Exports",
-                () -> showPlaceholder("Exports"));
+                this::showExports);
 
         addNavButton(management, "♙   Accounts",
                 this::showUserAccounts);
 
         Region spacer = new Region();
         VBox.setVgrow(spacer, Priority.ALWAYS);
-
-        Button settings = navButton("⚙   Settings");
-        settings.setOnAction(e -> showPlaceholder("Settings"));
 
         Label version = new Label("DIGITAL MEDIA STUDIO\nVersion 1.0");
         version.setStyle(
@@ -186,7 +214,7 @@ public class Main extends Application {
 
         side.getChildren().addAll(
                 logo, workspace, navigation,
-                manage, management, spacer, settings, version
+                manage, management, spacer, version
         );
 
         return side;
@@ -449,18 +477,10 @@ public class Main extends Application {
         return button;
     }
 
+    private void initializeSampleProjects() {
 
-
-    private void showProjects() {
-
-        content.getChildren().clear();
-
-        // Scrollable page container
-        VBox pageContent = new VBox(25);
-        pageContent.setPadding(new Insets(30));
-
-        // Sample projects for the initial GUI
         if (projectList.isEmpty()) {
+
             projectList.add(new ProjectItem(
                     "Travel Memories",
                     "A cinematic collection of travel moments.",
@@ -506,6 +526,18 @@ public class Main extends Application {
                     "#A66C9B"
             ));
         }
+    }
+
+
+    private void showProjects() {
+
+        content.getChildren().clear();
+
+        // Scrollable page container
+        VBox pageContent = new VBox(25);
+        pageContent.setPadding(new Insets(30));
+
+        initializeSampleProjects();
 
         // Page heading
         Label title = new Label("My Projects");
@@ -649,7 +681,7 @@ public class Main extends Application {
         // Create scroll pane
         ScrollPane scrollPane = new ScrollPane(pageContent);
 
-        var css = getClass().getResource("/css/dark-scrollbar.css");
+        var css = getClass().getResource("/css/studio-theme.css");
 
         if (css != null) {
             scrollPane.getStylesheets().add(css.toExternalForm());
@@ -835,6 +867,8 @@ public class Main extends Application {
         Label statusLabel = new Label(status);
         statusLabel.setPadding(new Insets(6, 10, 6, 10));
 
+        statusLabel.setStyle(getReviewStatusStyle(status));
+
         Label feedbackLabel = new Label(feedback);
         feedbackLabel.setStyle(
                 "-fx-text-fill: " + MUTED + ";" +
@@ -859,12 +893,7 @@ public class Main extends Application {
 
             statusLabel.setText("Approved");
 
-            statusLabel.setStyle(
-                    "-fx-background-color: #285C4B;" +
-                            "-fx-text-fill: white;" +
-                            "-fx-background-radius: 12;" +
-                            "-fx-font-size: 10px;"
-            );
+            statusLabel.setStyle(getReviewStatusStyle("Approved"));
 
             feedbackLabel.setText("Approved successfully.");
 
@@ -886,12 +915,7 @@ public class Main extends Application {
 
                     statusLabel.setText("Needs Changes");
 
-                    statusLabel.setStyle(
-                            "-fx-background-color: #674333;" +
-                                    "-fx-text-fill: white;" +
-                                    "-fx-background-radius: 12;" +
-                                    "-fx-font-size: 10px;"
-                    );
+                    statusLabel.setStyle(getReviewStatusStyle("Needs Changes"));
 
                     feedbackLabel.setText(comment);
 
@@ -940,6 +964,36 @@ public class Main extends Application {
         );
 
         return card;
+    }
+
+    private String getReviewStatusStyle(String status) {
+
+        String backgroundColor;
+
+        switch (status) {
+
+            case "Pending Review":
+                backgroundColor = "#66501F";
+                break;
+
+            case "Approved":
+                backgroundColor = "#285C4B";
+                break;
+
+            case "Needs Changes":
+                backgroundColor = "#8B3038";
+                break;
+
+            default:
+                backgroundColor = "#444455";
+        }
+
+        return
+                "-fx-background-color: " + backgroundColor + ";" +
+                        "-fx-text-fill: white;" +
+                        "-fx-background-radius: 12;" +
+                        "-fx-font-size: 10px;" +
+                        "-fx-font-weight: bold;";
     }
 
 
@@ -1511,6 +1565,7 @@ public class Main extends Application {
         subtitle.setStyle("-fx-text-fill: " + MUTED + ";");
 
         Button addUserButton = actionButton("+ Add User");
+        addUserButton.setOnAction(e -> showAddUserDialog());
 
         VBox usersList = new VBox(10);
 
@@ -1540,11 +1595,18 @@ public class Main extends Application {
             Label emailLabel = new Label(user.email);
             emailLabel.setStyle("-fx-text-fill: " + MUTED + ";");
 
-            Label roleLabel = new Label(user.role);
-            roleLabel.setStyle(
-                    "-fx-text-fill: " + ACCENT + ";" +
-                            "-fx-font-weight: bold;"
+            ComboBox<String> roleSelector = new ComboBox<>();
+            roleSelector.getItems().addAll(
+                    "Creator",
+                    "Reviewer",
+                    "Publisher"
             );
+
+            roleSelector.setValue(user.role);
+
+            roleSelector.setOnAction(e -> {
+                user.role = roleSelector.getValue();
+            });
 
             VBox userInfo = new VBox(5, nameLabel, emailLabel);
 
@@ -1552,7 +1614,7 @@ public class Main extends Application {
             HBox.setHgrow(spacer, Priority.ALWAYS);
 
             HBox userRow = new HBox(
-                    15, userInfo, spacer, roleLabel
+                    15, userInfo, spacer, roleSelector
             );
 
             userRow.setAlignment(Pos.CENTER_LEFT);
@@ -1575,6 +1637,399 @@ public class Main extends Application {
                 addUserButton,
                 accountsCard
         );
+    }
+
+    private void showAddUserDialog() {
+
+        Dialog<ButtonType> dialog = new Dialog<>();
+
+        dialog.setTitle("Add User");
+        dialog.setHeaderText("Create a new studio account");
+
+        dialog.getDialogPane().getButtonTypes().addAll(
+                ButtonType.OK,
+                ButtonType.CANCEL
+        );
+
+        TextField nameField = new TextField();
+        nameField.setPromptText("Enter full name");
+
+        TextField emailField = new TextField();
+        emailField.setPromptText("Enter email address");
+
+        ComboBox<String> roleSelector = new ComboBox<>();
+        roleSelector.getItems().addAll(
+                "Creator",
+                "Reviewer",
+                "Publisher"
+        );
+        roleSelector.setValue("Creator");
+
+        VBox form = new VBox(
+                12,
+                new Label("Full Name"),
+                nameField,
+                new Label("Email Address"),
+                emailField,
+                new Label("Role"),
+                roleSelector
+        );
+
+        form.setPadding(new Insets(15));
+
+        dialog.getDialogPane().setContent(form);
+
+        dialog.showAndWait().ifPresent(response -> {
+
+            if (response == ButtonType.OK) {
+
+                String name = nameField.getText().trim();
+                String email = emailField.getText().trim();
+                String role = roleSelector.getValue();
+
+                if (name.isEmpty() || email.isEmpty()) {
+                    showAlert("Missing Information",
+                            "Please enter both a name and an email.");
+                    return;
+                }
+
+                if (!email.matches("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+$")) {
+                    showAlert("Invalid Email",
+                            "Please enter a valid email address.");
+                    return;
+                }
+
+                for (UserItem user : userList) {
+                    if (user.email.equalsIgnoreCase(email)) {
+                        showAlert("Duplicate Email",
+                                "An account with this email already exists.");
+                        return;
+                    }
+                }
+
+                userList.add(new UserItem(name, email, role));
+
+                showUserAccounts();
+            }
+        });
+    }
+
+    private void showAlert(String title, String message) {
+
+        Alert alert = new Alert(Alert.AlertType.WARNING);
+
+        alert.setTitle(title);
+        alert.setHeaderText(null);
+        alert.setContentText(message);
+
+        alert.showAndWait();
+    }
+
+    private void showExports() {
+
+        content.getChildren().clear();
+
+        initializeSampleProjects();
+
+        Label heading = new Label("Exports");
+        heading.setStyle(
+                "-fx-text-fill: " + TEXT + ";" +
+                        "-fx-font-size: 27px;" +
+                        "-fx-font-weight: bold;"
+        );
+
+        Label subtitle = new Label(
+                "Render and manage your finished media projects."
+        );
+        subtitle.setStyle(
+                "-fx-text-fill: " + MUTED + ";" +
+                        "-fx-font-size: 13px;"
+        );
+
+        VBox headingBox = new VBox(8, heading, subtitle);
+
+        // Export configuration card
+        VBox configCard = new VBox(18);
+        configCard.setPadding(new Insets(24));
+        configCard.setStyle(cardStyle());
+
+        Label configTitle = new Label("Export Configuration");
+        configTitle.setStyle(
+                "-fx-text-fill: " + TEXT + ";" +
+                        "-fx-font-size: 18px;" +
+                        "-fx-font-weight: bold;"
+        );
+
+        // Project selector
+        Label projectLabel = new Label("Select Project");
+        projectLabel.setStyle("-fx-text-fill: " + MUTED + ";");
+
+        ComboBox<String> projectSelector = new ComboBox<>();
+
+        for (ProjectItem project : projectList) {
+            projectSelector.getItems().add(project.name);
+        }
+
+        projectSelector.setPromptText("Choose a project...");
+        projectSelector.setMaxWidth(Double.MAX_VALUE);
+
+        // Preset selector
+        Label presetLabel = new Label("Export Preset");
+        presetLabel.setStyle("-fx-text-fill: " + MUTED + ";");
+
+        ComboBox<String> presetSelector = new ComboBox<>();
+
+        presetSelector.getItems().addAll(
+                "Social",
+                "Web",
+                "Archive"
+        );
+
+        presetSelector.setPromptText("Choose an export preset...");
+        presetSelector.setMaxWidth(Double.MAX_VALUE);
+
+        // Preset description
+        Label presetDescription = new Label(
+                "Select a preset to see its export settings."
+        );
+
+        presetDescription.setWrapText(true);
+        presetDescription.setStyle(
+                "-fx-text-fill: " + MUTED + ";" +
+                        "-fx-font-size: 12px;"
+        );
+
+        presetSelector.setOnAction(e -> {
+
+            String selectedPreset = presetSelector.getValue();
+
+            switch (selectedPreset) {
+
+                case "Social":
+                    presetDescription.setText(
+                            "Format: MP4 | Resolution: 1080p | Compression: Enabled"
+                    );
+                    break;
+
+                case "Web":
+                    presetDescription.setText(
+                            "Format: MP4 | Optimized file size for web publishing."
+                    );
+                    break;
+
+                case "Archive":
+                    presetDescription.setText(
+                            "High-quality output with minimal compression."
+                    );
+                    break;
+            }
+        });
+
+        VBox jobsList = new VBox(12);
+
+        VBox jobsCard = new VBox(18);
+        jobsCard.setPadding(new Insets(24));
+        jobsCard.setStyle(cardStyle());
+
+        Label jobsTitle = new Label("Export Jobs");
+        jobsTitle.setStyle(
+                "-fx-text-fill: " + TEXT + ";" +
+                        "-fx-font-size: 18px;" +
+                        "-fx-font-weight: bold;"
+        );
+
+        jobsCard.getChildren().addAll(jobsTitle, jobsList);
+
+        refreshExportJobs(jobsList);
+
+        Button queueButton = actionButton("Queue Export");
+
+        queueButton.setOnAction(e -> {
+
+            String selectedProject = projectSelector.getValue();
+            String selectedPreset = presetSelector.getValue();
+
+            if (selectedProject == null || selectedPreset == null) {
+                showAlert(
+                        "Missing Information",
+                        "Please select a project and an export preset."
+                );
+                return;
+            }
+
+            ExportJobItem job = new ExportJobItem(
+                    selectedProject,
+                    selectedPreset
+            );
+
+            exportJobs.add(job);
+
+            refreshExportJobs(jobsList);
+
+            showAlert(
+                    "Export Queued",
+                    selectedProject + " has been added to the export queue."
+            );
+        });
+
+        configCard.getChildren().addAll(
+                configTitle,
+                projectLabel,
+                projectSelector,
+                presetLabel,
+                presetSelector,
+                presetDescription,
+                queueButton
+        );
+
+        content.getChildren().addAll(
+                headingBox,
+                configCard,
+                jobsCard
+        );
+    }
+
+    private void refreshExportJobs(VBox jobsList) {
+
+        jobsList.getChildren().clear();
+
+        if (exportJobs.isEmpty()) {
+
+            Label emptyLabel = new Label("No export jobs yet.");
+            emptyLabel.setStyle("-fx-text-fill: " + MUTED + ";");
+
+            jobsList.getChildren().add(emptyLabel);
+            return;
+        }
+
+        for (ExportJobItem job : exportJobs) {
+
+            VBox jobCard = new VBox(10);
+            jobCard.setPadding(new Insets(15));
+            jobCard.setStyle(
+                    "-fx-background-color: #242438;" +
+                            "-fx-background-radius: 10;"
+            );
+
+            Label projectLabel = new Label(job.projectName);
+            projectLabel.setStyle(
+                    "-fx-text-fill: " + TEXT + ";" +
+                            "-fx-font-size: 14px;" +
+                            "-fx-font-weight: bold;"
+            );
+
+            Label detailsLabel = new Label(
+                    "Preset: " + job.preset +
+                            "     |     Status: " + job.status +
+                            "     |     Progress: " + job.progress + "%"
+            );
+
+            detailsLabel.setStyle(
+                    "-fx-text-fill: " + MUTED + ";" +
+                            "-fx-font-size: 12px;"
+            );
+
+            ProgressBar progressBar = new ProgressBar(
+                    job.progress / 100.0
+            );
+            progressBar.setMaxWidth(Double.MAX_VALUE);
+
+            Button startButton = actionButton("Start Export");
+
+            startButton.setDisable(!job.status.equals("Queued"));
+
+            startButton.setOnAction(e -> {
+
+                job.status = "Running";
+                refreshExportJobs(jobsList);
+
+                Timeline exportTimeline = new Timeline(
+                        new KeyFrame(Duration.millis(300), event -> {
+
+                            job.progress += 10;
+
+                            if (job.progress >= 100) {
+                                job.progress = 100;
+                                job.status = "Completed";
+
+                                switch (job.preset) {
+
+                                    case "Social":
+                                        job.outputSummary =
+                                                "Output: MP4 | Resolution: 1080p | Compressed";
+                                        break;
+
+                                    case "Web":
+                                        job.outputSummary =
+                                                "Output: MP4 | Optimized for web publishing";
+                                        break;
+
+                                    case "Archive":
+                                        job.outputSummary =
+                                                "Output: High quality | Minimal compression";
+                                        break;
+                                }
+                            }
+
+                            refreshExportJobs(jobsList);
+                        })
+                );
+
+                exportTimeline.setCycleCount(10);
+                exportTimeline.play();
+            });
+
+            Button errorButton = actionButton("Simulate Error");
+
+            errorButton.setDisable(!job.status.equals("Queued"));
+
+            errorButton.setOnAction(e -> {
+
+                job.status = "Failed";
+
+                job.errorMessage =
+                        "Export failed: Simulated rendering error. Please try again.";
+
+                refreshExportJobs(jobsList);
+            });
+
+            HBox actionButtons = new HBox(8, startButton, errorButton);
+
+            jobCard.getChildren().addAll(
+                    projectLabel,
+                    detailsLabel,
+                    progressBar,
+                    actionButtons
+            );
+
+            if (job.status.equals("Completed")) {
+
+                Label summaryLabel = new Label(job.outputSummary);
+
+                summaryLabel.setWrapText(true);
+                summaryLabel.setStyle(
+                        "-fx-text-fill: #75C99B;" +
+                                "-fx-font-size: 12px;"
+                );
+
+                jobCard.getChildren().add(summaryLabel);
+            }
+
+            if (job.status.equals("Failed")) {
+
+                Label errorLabel = new Label(job.errorMessage);
+
+                errorLabel.setWrapText(true);
+                errorLabel.setStyle(
+                        "-fx-text-fill: #E87979;" +
+                                "-fx-font-size: 12px;"
+                );
+
+                jobCard.getChildren().add(errorLabel);
+            }
+
+            jobsList.getChildren().add(jobCard);
+        }
     }
 
     private void showPlaceholder(String page) {
