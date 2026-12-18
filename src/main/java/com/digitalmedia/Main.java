@@ -46,6 +46,18 @@ import com.digitalmedia.Command.ApplyEffectCommand;
 import com.digitalmedia.Command.AddTextCommand;
 import com.digitalmedia.Decorator.OriginalMedia;
 import com.digitalmedia.Decorator.Rendering.ImageRenderer;
+import com.digitalmedia.export.ExportJob;
+import com.digitalmedia.export.ExportStatus;
+
+import com.digitalmedia.export.ExportJob;
+import com.digitalmedia.export.ExportStatus;
+import com.digitalmedia.export.SocialExportStrategy;
+import com.digitalmedia.export.WebExportStrategy;
+import com.digitalmedia.export.ArchiveExportStrategy;
+import com.digitalmedia.export.ProjectExportInfo;
+import com.digitalmedia.export.ProgressObserver;
+import com.digitalmedia.export.NotificationObserver;
+import com.digitalmedia.export.JobHistoryObserver;
 
 import com.digitalmedia.assets.Asset;
 import com.digitalmedia.importers.ImageImporter;
@@ -812,7 +824,6 @@ public class Main extends Application {
 
         content.getChildren().clear();
 
-        // Page heading
         Label title = new Label("Reviews");
         title.setStyle(
                 "-fx-text-fill: " + TEXT + ";" +
@@ -823,93 +834,232 @@ public class Main extends Application {
         Label subtitle = new Label(
                 "Review feedback and track the approval status of your projects."
         );
-        subtitle.setStyle(
-                "-fx-text-fill: " + MUTED + ";" +
-                        "-fx-font-size: 13px;"
-        );
+        subtitle.setStyle("-fx-text-fill: " + MUTED + ";");
 
-        VBox heading = new VBox(8, title, subtitle);
-
-        // Review summary cards
         HBox stats = new HBox(16);
 
         VBox pendingStat = createStat(
                 "PENDING REVIEWS", "00", "Awaiting feedback"
         );
-
         VBox approvedStat = createStat(
                 "APPROVED", "00", "Successfully approved"
         );
-
         VBox changesStat = createStat(
                 "NEEDS CHANGES", "00", "Requires attention"
         );
 
-        // Connect counters to their labels
         pendingCount = (Label) pendingStat.getChildren().get(1);
         approvedCount = (Label) approvedStat.getChildren().get(1);
         changesCount = (Label) changesStat.getChildren().get(1);
 
-        stats.getChildren().add(pendingStat);
-        stats.getChildren().add(approvedStat);
-        stats.getChildren().add(changesStat);
+        stats.getChildren().addAll(
+                pendingStat, approvedStat, changesStat
+        );
 
-        // Section heading
-        Label sectionTitle = new Label("Recent Reviews");
+        Label sectionTitle = new Label("Project Reviews");
         sectionTitle.setStyle(
                 "-fx-text-fill: " + TEXT + ";" +
                         "-fx-font-size: 19px;" +
                         "-fx-font-weight: bold;"
         );
 
-        // Sample review cards
         VBox reviewsList = new VBox(15);
-
-        // Clear previous cards before rebuilding the list
         reviewsListCards.clear();
 
-        VBox review1 = createReviewCard(
-                "Travel Memories",
-                "Video Project",
-                "Pending Review",
-                "Waiting for reviewer feedback."
-        );
+        for (var project : studio.getAllProjects()) {
 
-        VBox review2 = createReviewCard(
-                "Brand Identity",
-                "Image Project",
-                "Approved",
-                "The design looks polished and consistent."
-        );
+            String status = "Not Submitted";
+            String feedback = "This project has not been submitted for review.";
 
-        VBox review3 = createReviewCard(
-                "Podcast Episode",
-                "Audio Project",
-                "Needs Changes",
-                "Please adjust the audio levels."
-        );
+            try {
+                var workflow = studio.getReviewWorkflow(project.getId());
+                status = workflow.getState().name();
 
-        // Store cards for updating the summary counters
-        reviewsListCards.add(review1);
-        reviewsListCards.add(review2);
-        reviewsListCards.add(review3);
+                if (!workflow.getComments().isEmpty()) {
+                    feedback = String.join("\n", workflow.getComments());
+                }
 
-        reviewsList.getChildren().addAll(
-                review1,
-                review2,
-                review3
-        );
+            } catch (IllegalArgumentException ignored) {
+                // No review workflow exists yet.
+            }
 
-        // Set initial counter values
+            VBox card = new VBox(12);
+            card.setPadding(new Insets(20));
+            card.setStyle(cardStyle());
+
+            Label name = new Label(project.getName());
+            name.setStyle(
+                    "-fx-text-fill: " + TEXT + ";" +
+                            "-fx-font-size: 16px;" +
+                            "-fx-font-weight: bold;"
+            );
+
+            Label owner = new Label(
+                    "Created by: " + project.getOwner().getName()
+            );
+            owner.setStyle("-fx-text-fill: " + MUTED + ";");
+
+            Label statusLabel = new Label(status);
+            statusLabel.setPadding(new Insets(6, 10, 6, 10));
+            statusLabel.setStyle(getReviewStatusStyle(status));
+
+            Label feedbackLabel = new Label(feedback);
+            feedbackLabel.setWrapText(true);
+            feedbackLabel.setStyle("-fx-text-fill: " + MUTED + ";");
+
+            Button submitButton = actionButton("Submit for Review");
+            Button approveButton = actionButton("Approve");
+            Button rejectButton = createEditorToolButton("Request Changes");
+            Button publishButton = actionButton("Publish");
+
+            HBox actions = new HBox(10);
+
+            List<User> users = studio.getAllUsers();
+
+            User creator = project.getOwner();
+
+            User reviewer = users.stream()
+                    .filter(u -> u.getRole() == Role.REVIEWER)
+                    .findFirst()
+                    .orElse(null);
+
+            User publisher = users.stream()
+                    .filter(u -> u.getRole() == Role.PUBLISHER)
+                    .findFirst()
+                    .orElse(null);
+
+            submitButton.setOnAction(e -> {
+                try {
+                    studio.createReviewWorkflow(
+                            project.getId(), creator.getId()
+                    );
+
+                    studio.submitForReview(
+                            project.getId(), creator.getId()
+                    );
+
+                    showReviews();
+
+                } catch (RuntimeException ex) {
+                    showAlert("Unable to Submit Project", ex.getMessage());
+                }
+            });
+
+            approveButton.setOnAction(e -> {
+                if (reviewer == null) {
+                    showAlert(
+                            "No Reviewer Account",
+                            "Register a user with the Reviewer role first."
+                    );
+                    return;
+                }
+
+                try {
+                    studio.approveProject(
+                            project.getId(),
+                            reviewer.getId(),
+                            "Approved successfully."
+                    );
+
+                    showReviews();
+
+                } catch (RuntimeException ex) {
+                    showAlert("Unable to Approve Project", ex.getMessage());
+                }
+            });
+
+            rejectButton.setOnAction(e -> {
+                if (reviewer == null) {
+                    showAlert(
+                            "No Reviewer Account",
+                            "Register a user with the Reviewer role first."
+                    );
+                    return;
+                }
+
+                TextInputDialog dialog = new TextInputDialog();
+                dialog.setTitle("Request Changes");
+                dialog.setHeaderText("Feedback for " + project.getName());
+                dialog.setContentText("Enter the required changes:");
+
+                dialog.showAndWait().ifPresent(comment -> {
+                    if (comment.isBlank()) {
+                        showAlert(
+                                "Missing Feedback",
+                                "Please enter feedback before requesting changes."
+                        );
+                        return;
+                    }
+
+                    try {
+                        studio.rejectProject(
+                                project.getId(),
+                                reviewer.getId(),
+                                comment
+                        );
+
+                        showReviews();
+
+                    } catch (RuntimeException ex) {
+                        showAlert("Unable to Request Changes", ex.getMessage());
+                    }
+                });
+            });
+
+            publishButton.setOnAction(e -> {
+                if (publisher == null) {
+                    showAlert(
+                            "No Publisher Account",
+                            "Register a user with the Publisher role first."
+                    );
+                    return;
+                }
+
+                try {
+                    studio.publishProject(
+                            project.getId(), publisher.getId()
+                    );
+
+                    showReviews();
+
+                } catch (RuntimeException ex) {
+                    showAlert("Unable to Publish Project", ex.getMessage());
+                }
+            });
+
+            if (status.equals("Not Submitted") || status.equals("REJECTED")) {
+                actions.getChildren().add(submitButton);
+            } else if (status.equals("PENDING_REVIEW")) {
+                actions.getChildren().addAll(approveButton, rejectButton);
+            } else if (status.equals("APPROVED")) {
+                actions.getChildren().add(publishButton);
+            }
+
+            card.getChildren().addAll(
+                    name, owner, statusLabel, feedbackLabel, actions
+            );
+
+            reviewsList.getChildren().add(card);
+            reviewsListCards.add(card);
+        }
+
+        if (reviewsList.getChildren().isEmpty()) {
+            Label empty = new Label("No projects have been created yet.");
+            empty.setStyle("-fx-text-fill: " + MUTED + ";");
+            reviewsList.getChildren().add(empty);
+        }
+
         updateReviewStats();
 
         content.getChildren().addAll(
-                heading,
+                new VBox(8, title, subtitle),
                 stats,
                 sectionTitle,
                 reviewsList
         );
     }
+
+
 
 
     private void updateReviewStats() {
@@ -923,15 +1073,15 @@ public class Main extends Application {
             Label status = (Label) card.getChildren().get(2);
 
             switch (status.getText()) {
-                case "Pending Review":
+                case "PENDING_REVIEW":
                     pending++;
                     break;
 
-                case "Approved":
+                case "APPROVED":
                     approved++;
                     break;
 
-                case "Needs Changes":
+                case "REJECTED":
                     changes++;
                     break;
             }
@@ -941,6 +1091,7 @@ public class Main extends Application {
         approvedCount.setText(String.format("%02d", approved));
         changesCount.setText(String.format("%02d", changes));
     }
+
 
 
     private VBox createReviewCard(
@@ -1971,8 +2122,6 @@ public class Main extends Application {
 
         content.getChildren().clear();
 
-        initializeSampleProjects();
-
         Label heading = new Label("Exports");
         heading.setStyle(
                 "-fx-text-fill: " + TEXT + ";" +
@@ -2008,8 +2157,8 @@ public class Main extends Application {
 
         ComboBox<String> projectSelector = new ComboBox<>();
 
-        for (ProjectItem project : projectList) {
-            projectSelector.getItems().add(project.name);
+        for (var project : studio.getAllProjects()) {
+            projectSelector.getItems().add(project.getName());
         }
 
         projectSelector.setPromptText("Choose a project...");
@@ -2018,6 +2167,13 @@ public class Main extends Application {
         // Preset selector
         Label presetLabel = new Label("Export Preset");
         presetLabel.setStyle("-fx-text-fill: " + MUTED + ";");
+
+        Label durationLabel = new Label("Project Duration (seconds)");
+        durationLabel.setStyle("-fx-text-fill: " + MUTED + ";");
+
+        TextField durationInput = new TextField();
+        durationInput.setPromptText("Enter duration in seconds");
+        durationInput.setMaxWidth(Double.MAX_VALUE);
 
         ComboBox<String> presetSelector = new ComboBox<>();
 
@@ -2090,28 +2246,86 @@ public class Main extends Application {
 
             String selectedProject = projectSelector.getValue();
             String selectedPreset = presetSelector.getValue();
+            String durationText = durationInput.getText().trim();
 
-            if (selectedProject == null || selectedPreset == null) {
+            if (selectedProject == null || selectedPreset == null || durationText.isEmpty()) {
                 showAlert(
                         "Missing Information",
-                        "Please select a project and an export preset."
+                        "Please select a project, an export preset, and enter its duration."
                 );
                 return;
             }
 
-            ExportJobItem job = new ExportJobItem(
-                    selectedProject,
-                    selectedPreset
-            );
+            int durationSeconds;
 
-            exportJobs.add(job);
+            try {
+                durationSeconds = Integer.parseInt(durationText);
 
-            refreshExportJobs(jobsList);
+                if (durationSeconds <= 0) {
+                    throw new NumberFormatException();
+                }
 
-            showAlert(
-                    "Export Queued",
-                    selectedProject + " has been added to the export queue."
-            );
+            } catch (NumberFormatException ex) {
+                showAlert(
+                        "Invalid Duration",
+                        "Please enter a positive whole number for the duration."
+                );
+                return;
+            }
+
+            var project = studio.getAllProjects().stream()
+                    .filter(p -> p.getName().equals(selectedProject))
+                    .findFirst()
+                    .orElse(null);
+
+            if (project == null) {
+                showAlert("Project Not Found", "The selected project could not be found.");
+                return;
+            }
+
+            double sourceSizeMb = project.getAssets().stream()
+                    .mapToLong(asset -> new java.io.File(asset.getFilePath()).length())
+                    .sum() / (1024.0 * 1024.0);
+
+            if (sourceSizeMb <= 0) {
+                showAlert(
+                        "No Source Files",
+                        "This project has no imported files with a measurable size."
+                );
+                return;
+            }
+
+            switch (selectedPreset) {
+                case "Social":
+                    studio.setExportStrategy(new SocialExportStrategy());
+                    break;
+
+                case "Web":
+                    studio.setExportStrategy(new WebExportStrategy());
+                    break;
+
+                case "Archive":
+                    studio.setExportStrategy(new ArchiveExportStrategy());
+                    break;
+            }
+
+            try {
+                ProjectExportInfo exportInfo = new ProjectExportInfo(
+                        project,
+                        durationSeconds,
+                        sourceSizeMb
+                );
+
+                studio.enqueueExport(project.getId(), exportInfo);
+
+                showAlert(
+                        "Export Queued",
+                        selectedProject + " was successfully added to the export queue."
+                );
+
+            } catch (RuntimeException ex) {
+                showAlert("Unable to Queue Export", ex.getMessage());
+            }
         });
 
         configCard.getChildren().addAll(
@@ -2120,6 +2334,8 @@ public class Main extends Application {
                 projectSelector,
                 presetLabel,
                 presetSelector,
+                durationLabel,
+                durationInput,
                 presetDescription,
                 queueButton
         );
@@ -2131,20 +2347,21 @@ public class Main extends Application {
         );
     }
 
+
     private void refreshExportJobs(VBox jobsList) {
 
         jobsList.getChildren().clear();
 
-        if (exportJobs.isEmpty()) {
+        List<ExportJob> jobs = studio.getExportJobs();
 
+        if (jobs.isEmpty()) {
             Label emptyLabel = new Label("No export jobs yet.");
             emptyLabel.setStyle("-fx-text-fill: " + MUTED + ";");
-
             jobsList.getChildren().add(emptyLabel);
             return;
         }
 
-        for (ExportJobItem job : exportJobs) {
+        for (ExportJob job : jobs) {
 
             VBox jobCard = new VBox(10);
             jobCard.setPadding(new Insets(15));
@@ -2153,7 +2370,7 @@ public class Main extends Application {
                             "-fx-background-radius: 10;"
             );
 
-            Label projectLabel = new Label(job.projectName);
+            Label projectLabel = new Label(job.getProjectName());
             projectLabel.setStyle(
                     "-fx-text-fill: " + TEXT + ";" +
                             "-fx-font-size: 14px;" +
@@ -2161,9 +2378,9 @@ public class Main extends Application {
             );
 
             Label detailsLabel = new Label(
-                    "Preset: " + job.preset +
-                            "     |     Status: " + job.status +
-                            "     |     Progress: " + job.progress + "%"
+                    "Preset: " + job.getPresetName() +
+                            "     |     Status: " + job.getStatus() +
+                            "     |     Progress: " + job.getProgress() + "%"
             );
 
             detailsLabel.setStyle(
@@ -2171,68 +2388,49 @@ public class Main extends Application {
                             "-fx-font-size: 12px;"
             );
 
-            ProgressBar progressBar = new ProgressBar(
-                    job.progress / 100.0
-            );
+            ProgressBar progressBar =
+                    new ProgressBar(job.getProgress() / 100.0);
+
             progressBar.setMaxWidth(Double.MAX_VALUE);
 
             Button startButton = actionButton("Start Export");
-
-            startButton.setDisable(!job.status.equals("Queued"));
+            startButton.setDisable(job.getStatus() != ExportStatus.QUEUED);
 
             startButton.setOnAction(e -> {
+                try {
+                    ExportJob completedJob = studio.runNextExport();
+                    refreshExportJobs(jobsList);
 
-                job.status = "Running";
-                refreshExportJobs(jobsList);
+                    if (completedJob.getStatus() == ExportStatus.COMPLETED) {
+                        showAlert(
+                                "Export Completed",
+                                completedJob.getSummary().toString()
+                        );
+                    } else {
+                        showAlert(
+                                "Export Failed",
+                                completedJob.getErrorMessage()
+                        );
+                    }
 
-                Timeline exportTimeline = new Timeline(
-                        new KeyFrame(Duration.millis(300), event -> {
-
-                            job.progress += 10;
-
-                            if (job.progress >= 100) {
-                                job.progress = 100;
-                                job.status = "Completed";
-
-                                switch (job.preset) {
-
-                                    case "Social":
-                                        job.outputSummary =
-                                                "Output: MP4 | Resolution: 1080p | Compressed";
-                                        break;
-
-                                    case "Web":
-                                        job.outputSummary =
-                                                "Output: MP4 | Optimized for web publishing";
-                                        break;
-
-                                    case "Archive":
-                                        job.outputSummary =
-                                                "Output: High quality | Minimal compression";
-                                        break;
-                                }
-                            }
-
-                            refreshExportJobs(jobsList);
-                        })
-                );
-
-                exportTimeline.setCycleCount(10);
-                exportTimeline.play();
+                } catch (RuntimeException ex) {
+                    showAlert("Export Error", ex.getMessage());
+                }
             });
 
             Button errorButton = actionButton("Simulate Error");
-
-            errorButton.setDisable(!job.status.equals("Queued"));
+            errorButton.setDisable(job.getStatus() != ExportStatus.QUEUED);
 
             errorButton.setOnAction(e -> {
-
-                job.status = "Failed";
-
-                job.errorMessage =
-                        "Export failed: Simulated rendering error. Please try again.";
-
-                refreshExportJobs(jobsList);
+                try {
+                    job.simulateFailureAt(40);
+                    showAlert(
+                            "Simulation Ready",
+                            "The next time this job runs, it will simulate an export failure."
+                    );
+                } catch (RuntimeException ex) {
+                    showAlert("Export Error", ex.getMessage());
+                }
             });
 
             HBox actionButtons = new HBox(8, startButton, errorButton);
@@ -2244,35 +2442,30 @@ public class Main extends Application {
                     actionButtons
             );
 
-            if (job.status.equals("Completed")) {
-
-                Label summaryLabel = new Label(job.outputSummary);
-
+            if (job.getStatus() == ExportStatus.COMPLETED) {
+                Label summaryLabel = new Label(job.getSummary().toString());
                 summaryLabel.setWrapText(true);
                 summaryLabel.setStyle(
                         "-fx-text-fill: #75C99B;" +
                                 "-fx-font-size: 12px;"
                 );
-
                 jobCard.getChildren().add(summaryLabel);
             }
 
-            if (job.status.equals("Failed")) {
-
-                Label errorLabel = new Label(job.errorMessage);
-
+            if (job.getStatus() == ExportStatus.FAILED) {
+                Label errorLabel = new Label(job.getErrorMessage());
                 errorLabel.setWrapText(true);
                 errorLabel.setStyle(
                         "-fx-text-fill: #E87979;" +
                                 "-fx-font-size: 12px;"
                 );
-
                 jobCard.getChildren().add(errorLabel);
             }
 
             jobsList.getChildren().add(jobCard);
         }
     }
+
 
     private void showPlaceholder(String page) {
 
